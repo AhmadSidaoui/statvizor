@@ -1,0 +1,67 @@
+.pivot-scroll {
+  overflow: auto;
+  max-height: 520px;
+}
+
+.pivot-table {
+  border-collapse: collapse;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.pivot-table th,
+.pivot-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-border);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pivot-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  font-weight: 600;
+  z-index: 1;
+}
+
+.pivot-corner {
+  position: sticky;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  text-align: left !important;
+  background: var(--color-bg);
+}
+
+.pivot-row-label {
+  position: sticky;
+  left: 0;
+  background: var(--color-surface);
+  text-align: left;
+  font-weight: 600;
+  color: var(--color-text);
+  z-index: 1;
+}
+
+.pivot-cell {
+  color: var(--color-text-secondary, var(--color-text));
+}
+
+.pivot-table tbody td,
+.pivot-table tbody .pivot-row-label {
+  transition: background-color var(--transition-fast);
+}
+
+.pivot-table tbody tr:hover td {
+  background: var(--color-bg);
+}
+
+.pivot-table tbody tr:hover .pivot-row-label {
+  background: var(--color-bg);
+}

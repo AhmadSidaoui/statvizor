@@ -1,0 +1,289 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String            @id @default(uuid())
+  email        String            @unique
+  passwordHash String
+  createdAt    DateTime          @default(now())
+  memberships  WorkspaceMember[]
+}
+
+// The top-level tenant boundary. All data (connections, sources, entities,
+// signals, values) belongs to exactly one workspace, and workspaces never
+// share data with each other.
+model Workspace {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  members       WorkspaceMember[]
+  connections   DatabaseConnection[]
+  entities      Entity[]
+  signals       Signal[]
+  dataSources   DataSource[]
+  uploadedFiles UploadedFile[]
+  savedViews    SavedView[]
+  units               Unit[]
+  unitConversionRates UnitConversionRate[]
+}
+
+// Join table so a user can belong to more than one workspace.
+model WorkspaceMember {
+  id        String   @id @default(uuid())
+  role      String   @default("owner") // "owner" | "member"
+  createdAt DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+}
+
+model DatabaseConnection {
+  id                     String   @id @default(uuid())
+  name                   String
+  host                   String
+  port                   Int      @default(1433)
+  database               String
+  username               String
+  encryptedPassword      String
+  encryptOption          Boolean  @default(true)
+  trustServerCertificate Boolean  @default(false)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  dataSources DataSource[]
+}
+
+// A named "thing" data is about — a product, a store, a well, a meter.
+// Shared across every source (SQL, file, ...) within the same workspace.
+model Entity {
+  id        String   @id @default(uuid())
+  name      String
+  type      String
+  createdAt DateTime @default(now())
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  dailyValues         DailyValue[]
+  highFrequencyValues HighFrequencyValue[]
+  staticValues        StaticValue[]
+
+  @@unique([workspaceId, type, name])
+}
+
+// A named measure — sales_amount, units_sold, temperature. Its aggregationLevel
+// decides which value table it's stored in.
+model Signal {
+  id               String   @id @default(uuid())
+  name             String
+  unit             String?
+  aggregationLevel String // "daily" | "high_frequency" | "static"
+  createdAt        DateTime @default(now())
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  dailyValues         DailyValue[]
+  highFrequencyValues HighFrequencyValue[]
+  staticValues        StaticValue[]
+
+  @@unique([workspaceId, name])
+}
+
+// An Excel file uploaded for ingestion. Kept (bytes and all) so a source built
+// from one of its sheets can be re-run later without asking the user to re-upload.
+model UploadedFile {
+  id        String   @id @default(uuid())
+  filename  String
+  data      Bytes
+  sheets    Json // [{ name: string, columns: string[], rowCount: number }]
+  createdAt DateTime @default(now())
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  dataSources DataSource[]
+}
+
+// A saved pull/ingest job: either a SQL query against a connection, or a
+// mapped sheet from an uploaded file — plus a mapping of which columns are
+// the entity, the timestamp, and the value(s).
+model DataSource {
+  id               String    @id @default(uuid())
+  name             String
+  type             String    @default("sql") // "sql" | "file"
+  query            String? // sql-type only
+  entityColumn     String
+  entityType       String
+  timestampColumn  String? // required unless aggregationLevel is "static"
+  aggregationLevel String // "daily" | "high_frequency" | "static"
+  signalColumns    Json // [{ column: string, signal: string, unit?: string }]
+  lastRunAt        DateTime?
+  lastRunStatus    String? // "success" | "failed" | "running"
+  lastRunMessage   String?
+  lastRunMode      String? // "full" | "incremental"
+  runStage         String? // "connecting" | "fetching" | "mapping" | "writing" | null when idle
+  runStartedAt     DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  // Recurring auto-run schedule, surfaced on the Workflows page — null fields
+  // mean "not scheduled". dayOfWeek/dayOfMonth only apply to their matching
+  // frequency; the scheduler recomputes nextRunAt after every scheduled fire.
+  scheduleFrequency  String? // "daily" | "weekly" | "monthly" | null
+  scheduleHour       Int? // 0-23 UTC hour of day to run at
+  scheduleDayOfWeek  Int? // 0-6 (weekly only), 0 = Sunday
+  scheduleDayOfMonth Int? // 1-28 (monthly only)
+  nextRunAt          DateTime?
+
+  connectionId String? // sql-type only
+  connection   DatabaseConnection? @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  fileId    String? // file-type only
+  file      UploadedFile? @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  sheetName String? // file-type only
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  dailyValues         DailyValue[]
+  highFrequencyValues HighFrequencyValue[]
+  staticValues        StaticValue[]
+}
+
+// Day-and-coarser numeric time series — the common case (sales, daily metrics, etc).
+model DailyValue {
+  id         String   @id @default(uuid())
+  date       DateTime @db.Date
+  value      Float
+  importedAt DateTime @default(now())
+
+  entityId String
+  entity   Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  signalId String
+  signal   Signal @relation(fields: [signalId], references: [id], onDelete: Cascade)
+
+  sourceId String
+  source   DataSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, signalId, date])
+  // Matches the Data page's actual query shape (one signal, a date range,
+  // optionally an entity IN-list) — the unique index above leads with
+  // entityId, which doesn't help when the query filters by signalId first.
+  @@index([signalId, date])
+}
+
+// Sub-day numeric time series (seconds/minutes) — kept in its own table so
+// high-volume data doesn't bloat the indexes the common daily case relies on.
+model HighFrequencyValue {
+  id         String   @id @default(uuid())
+  timestamp  DateTime
+  value      Float
+  importedAt DateTime @default(now())
+
+  entityId String
+  entity   Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  signalId String
+  signal   Signal @relation(fields: [signalId], references: [id], onDelete: Cascade)
+
+  sourceId String
+  source   DataSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, signalId, timestamp])
+  @@index([signalId, timestamp])
+}
+
+// Non-time-series facts about an entity (fixed cost, category, ...). One
+// current value per entity+signal, replaced wholesale on each source run —
+// same lifecycle as DailyValue/HighFrequencyValue, just no time dimension.
+model StaticValue {
+  id         String   @id @default(uuid())
+  value      String
+  importedAt DateTime @default(now())
+
+  entityId String
+  entity   Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  signalId String
+  signal   Signal @relation(fields: [signalId], references: [id], onDelete: Cascade)
+
+  sourceId String
+  source   DataSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, signalId])
+}
+
+// A named snapshot of the Data page's controls (signal, date range, period,
+// grouping, chart type, highlight settings, or — for a static view — just the
+// entity type) so a user can jump straight back to a configuration instead of
+// re-building it. Scoped to one workspace, same as everything else here — two
+// workspaces never see each other's saved views.
+model SavedView {
+  id        String   @id @default(uuid())
+  name      String
+  config    Json
+  createdAt DateTime @default(now())
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+// A known unit/currency code within a workspace (e.g. "LBP", "USD", "kg").
+// Matched against Signal.unit by plain string equality — Signal.unit itself
+// stays free text, this just layers a registry + conversion rates on top.
+model Unit {
+  id        String   @id @default(uuid())
+  code      String
+  name      String?
+  createdAt DateTime @default(now())
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  ratesFrom UnitConversionRate[] @relation("RateFrom")
+  ratesTo   UnitConversionRate[] @relation("RateTo")
+
+  @@unique([workspaceId, code])
+}
+
+// A dated conversion factor between two units: 1 fromUnit = rate * toUnit.
+// Multiple rows per pair are expected — the one with the latest
+// effectiveFrom <= the date being converted is the one that applies, so
+// historical values keep converting at the rate that was actually in effect.
+model UnitConversionRate {
+  id            String   @id @default(uuid())
+  rate          Float
+  effectiveFrom DateTime
+  createdAt     DateTime @default(now())
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  fromUnitId String
+  fromUnit   Unit @relation("RateFrom", fields: [fromUnitId], references: [id], onDelete: Cascade)
+
+  toUnitId String
+  toUnit   Unit @relation("RateTo", fields: [toUnitId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, fromUnitId, toUnitId, effectiveFrom])
+  @@index([workspaceId, fromUnitId, toUnitId, effectiveFrom])
+}

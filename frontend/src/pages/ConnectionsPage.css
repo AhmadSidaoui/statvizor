@@ -1,0 +1,4 @@
+/* page-header/page-title/page-subtitle/connections-card/connections-table/
+   conn-name/conn-actions/empty-state moved to ui.css (frontend/src/styles/ui.css)
+   — they're shared by every page, not specific to Connections, and ui.css is
+   the file actually loaded globally in main.tsx. Nothing left here for now. */

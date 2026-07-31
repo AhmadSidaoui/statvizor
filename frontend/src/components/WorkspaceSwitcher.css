@@ -1,0 +1,25 @@
+.workspace-switcher {
+  padding: 0 12px 16px;
+}
+
+.workspace-select {
+  width: 100%;
+  background: var(--color-sidebar-bg-active);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.workspace-select:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
+.workspace-select option {
+  background: var(--color-surface);
+  color: var(--color-text);
+}

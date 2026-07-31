@@ -1,0 +1,75 @@
+.active-products-modal {
+  width: 440px;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.active-products-search {
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 13.5px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.active-products-search:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
+}
+
+.active-products-count {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  margin: 10px 2px 4px;
+}
+
+.active-products-list {
+  overflow-y: auto;
+  margin-top: 4px;
+  padding-right: 2px;
+}
+
+.active-products-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 13px;
+}
+
+.active-products-row:last-child {
+  border-bottom: none;
+}
+
+.active-products-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.active-products-figures {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.active-products-units {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.active-products-revenue {
+  font-weight: 600;
+  min-width: 90px;
+  text-align: right;
+}

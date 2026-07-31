@@ -1,0 +1,30 @@
+@keyframes sparklineDraw {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.sparkline {
+  display: block;
+  animation: sparklineDraw var(--transition-base);
+}
+
+.sparkline-line {
+  fill: none;
+  stroke-width: 1.5;
+}
+
+.sparkline-line.up {
+  stroke: var(--color-success);
+}
+
+.sparkline-line.down {
+  stroke: var(--color-danger);
+}
+
+.sparkline-empty {
+  color: var(--color-text-muted);
+}

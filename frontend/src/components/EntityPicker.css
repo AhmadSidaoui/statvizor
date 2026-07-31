@@ -1,0 +1,112 @@
+.data-product-list-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 10px;
+  gap: 8px;
+}
+
+.data-product-list-title-row .data-product-list-title {
+  padding: 0;
+}
+
+.entity-bulk-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.entity-bulk-btn {
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.entity-bulk-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.entity-bulk-btn:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.entity-search {
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 13px;
+  margin-bottom: 10px;
+  box-sizing: border-box;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.entity-search:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
+}
+
+.entity-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.entity-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: 3px 6px 3px 10px;
+  font-size: 12px;
+  max-width: 100%;
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+  animation: fadeInUp var(--transition-fast);
+}
+
+.entity-chip:hover {
+  border-color: var(--color-accent);
+}
+
+.entity-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 150px;
+}
+
+.entity-chip button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  padding: 2px;
+  line-height: 1;
+}
+
+.entity-chip button:hover {
+  color: var(--color-danger);
+}
+
+.entity-results {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.entity-loading {
+  padding: 10px 8px;
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+}

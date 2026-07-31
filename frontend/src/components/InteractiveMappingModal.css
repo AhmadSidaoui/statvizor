@@ -1,0 +1,253 @@
+.mapping-modal-shell {
+  width: 920px;
+  max-width: 100%;
+}
+
+.mapping-hint {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  margin: -4px 0 14px;
+}
+
+.mapping-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+  min-height: 120px;
+}
+
+.mapping-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 1;
+}
+
+.mapping-svg path {
+  transition: d var(--transition-fast, 150ms ease);
+}
+
+.mapping-column-title {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--color-text-muted);
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.mapping-columns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+  z-index: 2;
+}
+
+.mapping-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  cursor: grab;
+  font-family: inherit;
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast),
+    background-color var(--transition-fast);
+}
+
+.mapping-chip:hover {
+  background: var(--color-bg);
+  transform: translateX(2px);
+}
+
+.mapping-chip.selected {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
+  background: var(--color-bg);
+}
+
+.mapping-chip.dragging {
+  opacity: 0.4;
+}
+
+.mapping-chip.connected {
+  background: var(--color-bg);
+}
+
+.mapping-chip-name {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mapping-chip-sample {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 90px;
+}
+
+.mapping-chip-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  animation: mappingPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes mappingPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.8);
+  }
+}
+
+.mapping-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+  z-index: 2;
+}
+
+.mapping-slot {
+  border: 1.5px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  cursor: pointer;
+  background: var(--color-surface);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    background-color var(--transition-fast);
+}
+
+.mapping-slot:hover {
+  background: var(--color-bg);
+}
+
+.mapping-slot.drag-over {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
+  background: var(--color-bg);
+}
+
+.mapping-slot.filled {
+  border-style: solid;
+}
+
+.mapping-slot-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mapping-slot-req {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
+.mapping-slot-value {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-top: 2px;
+  color: var(--color-text);
+}
+
+.mapping-slot:not(.filled) .mapping-slot-value {
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.mapping-signals-title {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--color-text-muted);
+  font-weight: 600;
+  margin: 10px 0 2px;
+}
+
+.mapping-signal-card {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+
+.mapping-signal-input {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font-family: inherit;
+}
+
+.mapping-signal-card .btn {
+  align-self: flex-end;
+  padding: 4px 10px;
+}
+
+.mapping-preview-wrap {
+  margin-top: 18px;
+}
+
+.mapping-preview-scroll {
+  overflow-x: auto;
+}
+
+.mapping-preview-table {
+  font-size: 12px;
+}
+
+.mapping-col-highlight {
+  background: var(--color-accent-glow) !important;
+}
+
+@media (max-width: 720px) {
+  .mapping-board {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .mapping-svg {
+    display: none;
+  }
+
+  .mapping-chip {
+    cursor: pointer;
+  }
+}

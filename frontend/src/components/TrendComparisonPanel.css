@@ -1,0 +1,104 @@
+.comparison-panel {
+  margin-bottom: 16px;
+}
+
+.comparison-level-toggle {
+  margin-left: auto;
+}
+
+.comparison-scope-select {
+  margin-bottom: 12px;
+}
+
+.comparison-chart {
+  display: flex;
+  align-items: flex-end;
+  height: 220px;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.comparison-col {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.comparison-bar {
+  width: 100%;
+  border-radius: 4px 4px 2px 2px;
+  background: var(--color-bg);
+  transition: height var(--transition-base);
+}
+
+.comparison-bar.peak {
+  background: var(--gradient-accent);
+}
+
+.comparison-label {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.comparison-delta {
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+}
+
+.comparison-delta .delta {
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.comparison-value {
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+@media (max-width: 720px) {
+  .panel-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .comparison-level-toggle {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .comparison-level-toggle .data-preset-btn {
+    flex: 1;
+    text-align: center;
+  }
+
+  /* 12 monthly columns won't fit legibly on a phone width — scroll
+     horizontally with fixed-width columns instead of squeezing them. */
+  .comparison-chart {
+    height: 180px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    justify-content: flex-start;
+  }
+
+  .comparison-col {
+    flex: 0 0 44px;
+    scroll-snap-align: start;
+  }
+}

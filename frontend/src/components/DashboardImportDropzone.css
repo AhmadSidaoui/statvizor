@@ -1,0 +1,76 @@
+.import-dropzone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-direction: column;
+  text-align: center;
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 36px 24px;
+  margin-bottom: 16px;
+  cursor: pointer;
+  background: var(--color-surface);
+  transition:
+    border-color var(--transition-fast),
+    background-color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.import-dropzone:hover {
+  border-color: var(--color-accent);
+  background: var(--color-bg);
+}
+
+.import-dropzone.drag-active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-glow);
+  transform: scale(1.01);
+}
+
+.import-dropzone.compact {
+  flex-direction: row;
+  padding: 12px 16px;
+  gap: 10px;
+  border-radius: var(--radius);
+}
+
+.import-dropzone-input {
+  display: none;
+}
+
+.import-dropzone-icon {
+  font-size: 30px;
+}
+
+.import-dropzone.compact .import-dropzone-icon {
+  font-size: 18px;
+}
+
+.import-dropzone-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.import-dropzone.compact .import-dropzone-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.import-dropzone-sub {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  margin-top: 2px;
+}
+
+.import-dropzone-error {
+  margin-top: 10px;
+}
+
+@media (max-width: 720px) {
+  .import-dropzone {
+    padding: 26px 16px;
+  }
+}

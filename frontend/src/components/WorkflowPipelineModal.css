@@ -1,0 +1,88 @@
+.workflow-pipeline-modal {
+  width: 560px;
+  max-width: 100%;
+}
+
+.workflow-graph-wrap {
+  overflow-x: auto;
+  padding: 8px 0;
+}
+
+.workflow-arrow-line {
+  stroke: var(--color-border);
+  stroke-width: 2;
+}
+
+.workflow-arrow-head {
+  fill: var(--color-border);
+}
+
+.workflow-node-rect {
+  fill: var(--color-surface);
+  stroke: var(--color-border);
+  stroke-width: 1.5;
+  transition: fill var(--transition-fast), stroke var(--transition-fast);
+}
+
+.workflow-node-text {
+  font-size: 12.5px;
+  font-weight: 600;
+  fill: var(--color-text-muted);
+  transition: fill var(--transition-fast);
+}
+
+.workflow-node-done .workflow-node-rect {
+  fill: var(--color-success);
+  stroke: var(--color-success);
+}
+
+.workflow-node-done .workflow-node-text {
+  fill: #fff;
+}
+
+.workflow-node-active .workflow-node-rect {
+  fill: var(--color-accent);
+  stroke: var(--color-accent);
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
+.workflow-node-active .workflow-node-text {
+  fill: #fff;
+}
+
+.workflow-node-failed .workflow-node-rect {
+  fill: var(--color-danger);
+  stroke: var(--color-danger);
+}
+
+.workflow-node-failed .workflow-node-text {
+  fill: #fff;
+}
+
+.workflow-graph-status {
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.workflow-status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  word-break: break-word;
+}
+
+.workflow-status-success {
+  color: var(--color-success);
+}
+
+.workflow-status-failed {
+  color: var(--color-danger);
+}
+
+.workflow-status-running {
+  color: var(--color-accent);
+  font-weight: 600;
+}

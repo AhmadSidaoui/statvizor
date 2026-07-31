@@ -1,0 +1,240 @@
+.viz-root {
+  color-scheme: light;
+  --surface-1: #fcfcfb;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #898781;
+  --gridline: #e1e0d9;
+  --baseline: #c3c2b7;
+  --border: rgba(11, 11, 11, 0.1);
+
+  --series-1: #2a78d6;
+  --series-2: #1baf7a;
+  --series-3: #eda100;
+  --series-4: #008300;
+  --series-5: #4a3aa7;
+  --series-6: #e34948;
+  --series-7: #e87ba4;
+  --series-8: #eb6834;
+}
+
+:root[data-theme='dark'] .viz-root {
+  color-scheme: dark;
+  --surface-1: #161b26;
+  --text-primary: #e6e9f0;
+  --text-secondary: #b7bdca;
+  --text-muted: #8b93a7;
+  --gridline: #2a3142;
+  --baseline: #3a4356;
+  --border: rgba(255, 255, 255, 0.12);
+}
+
+.viz-root {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  background: var(--surface-1);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.viz-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.viz-gridline {
+  stroke: var(--gridline);
+  stroke-width: 1;
+}
+
+.viz-baseline {
+  stroke: var(--baseline);
+  stroke-width: 1;
+}
+
+.viz-axis-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+}
+
+@keyframes lineFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.viz-series-line {
+  fill: none;
+  stroke-width: 2;
+  opacity: 1;
+  transition: opacity var(--transition-fast);
+  animation: lineFadeIn var(--transition-base);
+}
+
+@keyframes barGrow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.viz-series-bar {
+  stroke: var(--surface-1);
+  stroke-width: 2;
+  transform-origin: bottom;
+  transform-box: fill-box;
+  opacity: 1;
+  transition: opacity var(--transition-fast);
+  animation: barGrow var(--transition-base) both;
+}
+
+.viz-highlight-band {
+  fill-opacity: 0.16;
+  pointer-events: none;
+}
+
+.viz-highlight-label {
+  fill: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+}
+
+.viz-crosshair {
+  stroke: var(--text-secondary);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+
+.viz-hit-layer {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+.viz-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.viz-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: background-color var(--transition-fast), color var(--transition-fast), opacity var(--transition-fast);
+}
+
+.viz-legend-item:hover {
+  background: var(--color-bg);
+  color: var(--text-primary);
+}
+
+.viz-legend-item.dimmed {
+  opacity: 0.4;
+}
+
+.viz-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.viz-legend-swatch.line {
+  height: 2px;
+  border-radius: 1px;
+}
+
+@keyframes tooltipIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.viz-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--text-primary);
+  color: #fff;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  box-shadow: var(--shadow-lg);
+  min-width: 160px;
+  z-index: 10;
+  animation: tooltipIn 120ms ease;
+}
+
+.viz-tooltip-date {
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.viz-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+  padding: 2px 0;
+}
+
+.viz-tooltip-row-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.viz-tooltip-key {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+
+.viz-tooltip-name {
+  color: rgba(255, 255, 255, 0.75);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viz-tooltip-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+
+.viz-empty {
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
