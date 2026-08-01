@@ -106,8 +106,9 @@ export class DataController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('workspaceId') workspaceId: string,
     @Param('entityId') entityId: string,
+    @Query('cascadeChildren') cascadeChildren?: string,
   ) {
-    return this.dataService.deleteEntity(user.userId, workspaceId, entityId);
+    return this.dataService.deleteEntity(user.userId, workspaceId, entityId, cascadeChildren === 'true');
   }
 
   @Get('values')

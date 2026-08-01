@@ -1,4 +1,5 @@
 import { ChangeEvent, FormEvent, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
   ApiError,
@@ -15,6 +16,10 @@ interface Props {
   workspaceId: string;
   connections: Connection[];
   existingSource?: DataSource;
+  // An already-uploaded file (e.g. from the Dashboard's drag-and-drop) to
+  // start the create-new-source flow from, skipping the re-upload step.
+  // Ignored when existingSource is set.
+  prefilledFile?: UploadedFile;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -45,6 +50,24 @@ function emptyForm(connectionId: string): CreateSourceInput {
   };
 }
 
+function formFromUploadedFile(file: UploadedFile): CreateSourceInput {
+  const firstSheet = file.sheets[0];
+  return {
+    // Strip the extension so it reads as a name, not a filename — the user
+    // can still rename it before saving.
+    name: file.filename.replace(/\.[^./\\]+$/, ''),
+    type: 'file',
+    fileId: file.id,
+    sheetName: firstSheet?.name ?? '',
+    headerRow: firstSheet?.headerRow ?? 0,
+    entityColumn: '',
+    entityType: '',
+    timestampColumn: '',
+    aggregationLevel: 'daily',
+    signalColumns: [{ ...EMPTY_SIGNAL_COLUMN }],
+  };
+}
+
 function formFromSource(source: DataSource): CreateSourceInput {
   return {
     name: source.name,
@@ -55,29 +78,64 @@ function formFromSource(source: DataSource): CreateSourceInput {
     query: source.query ?? '',
     fileId: source.fileId ?? undefined,
     sheetName: source.sheetName ?? undefined,
+    headerRow: source.headerRow,
     entityColumn: source.entityColumn,
     entityType: source.entityType,
     timestampColumn: source.timestampColumn ?? '',
     aggregationLevel: source.aggregationLevel,
     signalColumns: source.signalColumns.length > 0 ? source.signalColumns : [{ ...EMPTY_SIGNAL_COLUMN }],
+    parentEntityColumn: source.parentEntityColumn ?? undefined,
+    parentEntityType: source.parentEntityType ?? undefined,
+    hierarchyId: source.hierarchyId ?? undefined,
   };
 }
 
-export function SourceFormModal({ workspaceId, connections, existingSource, onClose, onSaved }: Props) {
+export function SourceFormModal({ workspaceId, connections, existingSource, prefilledFile, onClose, onSaved }: Props) {
   const [sourceType, setSourceType] = useState<SourceType>(
-    existingSource?.type === 'sql' ? 'sql' : existingSource ? 'file' : 'sql',
+    existingSource?.type === 'sql' ? 'sql' : existingSource || prefilledFile ? 'file' : 'sql',
   );
-  const [form, setForm] = useState<CreateSourceInput>(() =>
-    existingSource ? formFromSource(existingSource) : emptyForm(connections[0]?.id ?? ''),
-  );
+  const [form, setForm] = useState<CreateSourceInput>(() => {
+    if (existingSource) return formFromSource(existingSource);
+    if (prefilledFile) return formFromUploadedFile(prefilledFile);
+    return emptyForm(connections[0]?.id ?? '');
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [uploadedFile, setUploadedFile] = useState<UploadedFile | null>(null);
+  const [uploadedFile, setUploadedFile] = useState<UploadedFile | null>(prefilledFile ?? null);
   const [uploading, setUploading] = useState(false);
-  const [selectedSheetName, setSelectedSheetName] = useState<string>('');
+  const [selectedSheetName, setSelectedSheetName] = useState<string>(prefilledFile?.sheets[0]?.name ?? '');
+  // Overrides uploadedFile's auto-detected preview once the user adjusts the
+  // header row — re-fetched from the stored bytes, no re-upload needed.
+  const [headerRowOverride, setHeaderRowOverride] = useState<SheetPreview | null>(null);
+  const [reparsing, setReparsing] = useState(false);
 
-  const selectedSheet: SheetPreview | undefined = uploadedFile?.sheets.find((s) => s.name === selectedSheetName);
+  const [hierarchyMappingOn, setHierarchyMappingOn] = useState(Boolean(existingSource?.hierarchyId));
+  const [creatingHierarchy, setCreatingHierarchy] = useState(false);
+  const [newHierarchyName, setNewHierarchyName] = useState('');
+  const queryClient = useQueryClient();
+  const { data: hierarchies = [] } = useQuery({
+    queryKey: ['hierarchies', workspaceId],
+    queryFn: () => api.listHierarchies(workspaceId),
+    enabled: !!workspaceId,
+  });
+
+  async function handleCreateHierarchyInline() {
+    const name = newHierarchyName.trim();
+    if (!name) return;
+    try {
+      const h = await api.createHierarchy(workspaceId, name);
+      queryClient.invalidateQueries({ queryKey: ['hierarchies', workspaceId] });
+      update('hierarchyId', h.id);
+      setNewHierarchyName('');
+      setCreatingHierarchy(false);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not create hierarchy');
+    }
+  }
+
+  const selectedSheet: SheetPreview | undefined =
+    headerRowOverride ?? uploadedFile?.sheets.find((s) => s.name === selectedSheetName);
 
   function update<K extends keyof CreateSourceInput>(key: K, value: CreateSourceInput[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -111,10 +169,12 @@ export function SourceFormModal({ workspaceId, connections, existingSource, onCl
     try {
       const result = await api.uploadFile(workspaceId, file);
       setUploadedFile(result);
+      setHeaderRowOverride(null);
       const firstSheet = result.sheets[0];
       setSelectedSheetName(firstSheet?.name ?? '');
       update('fileId', result.id);
       update('sheetName', firstSheet?.name ?? '');
+      update('headerRow', firstSheet?.headerRow ?? 0);
       // Column names are known up front for files, so clear any stale free-text mapping.
       update('entityColumn', '');
       update('timestampColumn', '');
@@ -128,10 +188,35 @@ export function SourceFormModal({ workspaceId, connections, existingSource, onCl
 
   function handleSheetChange(name: string) {
     setSelectedSheetName(name);
+    setHeaderRowOverride(null);
     update('sheetName', name);
+    update('headerRow', uploadedFile?.sheets.find((s) => s.name === name)?.headerRow ?? 0);
     update('entityColumn', '');
     update('timestampColumn', '');
     update('signalColumns', [{ ...EMPTY_SIGNAL_COLUMN }]);
+  }
+
+  // Only meaningful for a freshly-uploaded file, where the raw bytes are
+  // already sitting on the server (uploadedFile.id) and can be re-parsed
+  // on demand. In edit mode the header row is still editable below, just
+  // without a live sample-row preview refresh.
+  async function handleHeaderRowChange(oneIndexedRow: number) {
+    const zeroIndexed = Math.max(0, oneIndexedRow - 1);
+    update('headerRow', zeroIndexed);
+    update('entityColumn', '');
+    update('timestampColumn', '');
+    update('signalColumns', [{ ...EMPTY_SIGNAL_COLUMN }]);
+    if (!uploadedFile || !selectedSheetName) return;
+    setReparsing(true);
+    setError(null);
+    try {
+      const preview = await api.previewSheet(workspaceId, uploadedFile.id, selectedSheetName, zeroIndexed);
+      setHeaderRowOverride(preview);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not re-read that header row');
+    } finally {
+      setReparsing(false);
+    }
   }
 
   async function handleSave(e: FormEvent) {
@@ -166,10 +251,14 @@ export function SourceFormModal({ workspaceId, connections, existingSource, onCl
   }
 
   const fileColumns = selectedSheet?.columns ?? [];
+  const hierarchyMappingComplete =
+    !hierarchyMappingOn ||
+    Boolean(form.parentEntityColumn?.trim() && form.parentEntityType?.trim() && form.hierarchyId);
   const canSubmit =
-    sourceType === 'sql'
+    (sourceType === 'sql'
       ? Boolean(form.query)
-      : Boolean(uploadedFile && selectedSheetName) || Boolean(existingSource && form.fileId && form.sheetName);
+      : Boolean(uploadedFile && selectedSheetName) || Boolean(existingSource && form.fileId && form.sheetName)) &&
+    hierarchyMappingComplete;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -260,6 +349,25 @@ export function SourceFormModal({ workspaceId, connections, existingSource, onCl
               <label htmlFor="source-file">Excel file (.xlsx)</label>
               <input id="source-file" type="file" accept=".xlsx,.xls" onChange={handleFileSelected} />
               {uploading && <div style={{ fontSize: 12.5, color: 'var(--color-text-muted)', marginTop: 6 }}>Reading file…</div>}
+
+              {(uploadedFile || (existingSource && form.type === 'file')) && (
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label htmlFor="header-row">Header row</label>
+                  <input
+                    id="header-row"
+                    type="number"
+                    min={1}
+                    value={(form.headerRow ?? 0) + 1}
+                    onChange={(e) => handleHeaderRowChange(Number(e.target.value))}
+                    style={{ width: 100 }}
+                    disabled={reparsing}
+                  />
+                  <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 4 }}>
+                    Which row of the sheet has your column names — rows above it (e.g. a title) are ignored.
+                    {reparsing && ' Re-reading…'}
+                  </div>
+                </div>
+              )}
 
               {uploadedFile && (
                 <>
@@ -449,6 +557,122 @@ export function SourceFormModal({ workspaceId, connections, existingSource, onCl
             <button type="button" className="btn btn-secondary" onClick={addSignalColumn}>
               + Add signal column
             </button>
+          </div>
+
+          <div className="field">
+            {!hierarchyMappingOn ? (
+              <button type="button" className="btn btn-ghost" onClick={() => setHierarchyMappingOn(true)}>
+                + Add hierarchy mapping (optional)
+              </button>
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <label style={{ margin: 0 }}>Hierarchy mapping</label>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      setHierarchyMappingOn(false);
+                      update('parentEntityColumn', '');
+                      update('parentEntityType', '');
+                      update('hierarchyId', '');
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+                <p style={{ fontSize: 12, color: 'var(--color-text-muted)', margin: '2px 0 10px' }}>
+                  Every row's entity also gets a parent from this column, linked into the hierarchy you pick — e.g.
+                  map a "category" column so products land under their category automatically.
+                </p>
+                <div className="modal-grid">
+                  <div className="field">
+                    <label htmlFor="parent-entity-column">Parent entity column</label>
+                    {sourceType === 'file' && fileColumns.length > 0 ? (
+                      <select
+                        id="parent-entity-column"
+                        value={form.parentEntityColumn ?? ''}
+                        onChange={(e) => update('parentEntityColumn', e.target.value)}
+                        style={selectStyle}
+                      >
+                        <option value="" disabled>
+                          Choose a column…
+                        </option>
+                        {fileColumns.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id="parent-entity-column"
+                        value={form.parentEntityColumn ?? ''}
+                        onChange={(e) => update('parentEntityColumn', e.target.value)}
+                        placeholder="e.g. category"
+                      />
+                    )}
+                  </div>
+                  <div className="field">
+                    <label htmlFor="parent-entity-type">Parent entity type</label>
+                    <input
+                      id="parent-entity-type"
+                      value={form.parentEntityType ?? ''}
+                      onChange={(e) => update('parentEntityType', e.target.value)}
+                      placeholder="e.g. Category"
+                    />
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="hierarchy-select">Hierarchy</label>
+                  {!creatingHierarchy ? (
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <select
+                        id="hierarchy-select"
+                        value={form.hierarchyId ?? ''}
+                        onChange={(e) => update('hierarchyId', e.target.value)}
+                        style={selectStyle}
+                      >
+                        <option value="" disabled>
+                          Choose a hierarchy…
+                        </option>
+                        {hierarchies.map((h) => (
+                          <option key={h.id} value={h.id}>
+                            {h.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" className="btn btn-secondary" onClick={() => setCreatingHierarchy(true)}>
+                        + New
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        autoFocus
+                        value={newHierarchyName}
+                        onChange={(e) => setNewHierarchyName(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleCreateHierarchyInline()}
+                        placeholder="e.g. Product Hierarchy"
+                        style={{ flex: 1 }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleCreateHierarchyInline}
+                        disabled={!newHierarchyName.trim()}
+                      >
+                        Create
+                      </button>
+                      <button type="button" className="btn btn-ghost" onClick={() => setCreatingHierarchy(false)}>
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="modal-actions">

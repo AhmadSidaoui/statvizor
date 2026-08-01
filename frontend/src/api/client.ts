@@ -194,6 +194,7 @@ export interface DataViewConfig {
   viewMode?: string;
   chartType?: string;
   selectedEntities?: string[];
+  hierarchySelections?: { hierarchyId: string; entityId: string; label: string; memberNames: string[] }[];
   highlightOn?: boolean;
   highlightMode?: string;
   highlightStartMonth?: number;
@@ -236,6 +237,10 @@ export interface DataSource {
   connectionId: string | null;
   fileId: string | null;
   sheetName: string | null;
+  headerRow: number;
+  parentEntityColumn: string | null;
+  parentEntityType: string | null;
+  hierarchyId: string | null;
   workspaceId: string;
   createdAt: string;
   updatedAt: string;
@@ -257,11 +262,45 @@ export interface CreateSourceInput {
   // file-type only
   fileId?: string;
   sheetName?: string;
+  headerRow?: number;
   entityColumn: string;
   entityType: string;
   timestampColumn?: string;
   aggregationLevel: 'daily' | 'high_frequency' | 'static';
   signalColumns: SignalColumnInput[];
+  // Optional hierarchy import mapping — set all three together, or none.
+  parentEntityColumn?: string;
+  parentEntityType?: string;
+  hierarchyId?: string;
+}
+
+export interface Hierarchy {
+  id: string;
+  name: string;
+  createdAt: string;
+  workspaceId: string;
+  nodeCount: number;
+}
+
+export interface HierarchyTreeNode {
+  entityId: string;
+  name: string;
+  type: string;
+  parentEntityId: string | null;
+}
+
+export interface HierarchyRollup {
+  entityId: string;
+  name: string;
+  members: { id: string; name: string }[];
+}
+
+export interface EntityDescendant {
+  entityId: string;
+  name: string;
+  type: string;
+  hierarchyId: string;
+  hierarchyName: string;
 }
 
 export interface SheetPreview {
@@ -269,6 +308,7 @@ export interface SheetPreview {
   columns: string[];
   rowCount: number;
   sampleRows: Record<string, unknown>[];
+  headerRow: number;
 }
 
 export interface UploadedFile {
@@ -446,6 +486,13 @@ export const api = {
   deleteFile: (workspaceId: string, fileId: string) =>
     request<{ deleted: true }>(`/workspaces/${workspaceId}/files/${fileId}`, { method: 'DELETE' }),
 
+  // Re-parses an already-uploaded file's sheet with a chosen header row —
+  // lets the user correct a wrong auto-detected header without re-uploading.
+  previewSheet: (workspaceId: string, fileId: string, sheetName: string, headerRow: number) =>
+    request<SheetPreview>(
+      `/workspaces/${workspaceId}/files/${fileId}/preview?sheetName=${encodeURIComponent(sheetName)}&headerRow=${headerRow}`,
+    ),
+
   // Generic data query — works for any signal stored by any source in the workspace.
   listSignals: (workspaceId: string) => request<Signal[]>(`/workspaces/${workspaceId}/signals`),
 
@@ -489,8 +536,47 @@ export const api = {
 
   listEntityTypes: (workspaceId: string) => request<string[]>(`/workspaces/${workspaceId}/entity-types`),
 
-  deleteEntity: (workspaceId: string, entityId: string) =>
-    request<{ deleted: boolean }>(`/workspaces/${workspaceId}/entities/${entityId}`, { method: 'DELETE' }),
+  deleteEntity: (workspaceId: string, entityId: string, cascadeChildren = false) =>
+    request<{ deleted: boolean; descendantsDeleted: number }>(
+      `/workspaces/${workspaceId}/entities/${entityId}?cascadeChildren=${cascadeChildren}`,
+      { method: 'DELETE' },
+    ),
+
+  // Hierarchies — named trees of entities. An entity can sit in more than one.
+  listHierarchies: (workspaceId: string) => request<Hierarchy[]>(`/workspaces/${workspaceId}/hierarchies`),
+
+  createHierarchy: (workspaceId: string, name: string) =>
+    request<Hierarchy>(`/workspaces/${workspaceId}/hierarchies`, { method: 'POST', body: JSON.stringify({ name }) }),
+
+  deleteHierarchy: (workspaceId: string, hierarchyId: string) =>
+    request<{ deleted: boolean }>(`/workspaces/${workspaceId}/hierarchies/${hierarchyId}`, { method: 'DELETE' }),
+
+  getHierarchyTree: (workspaceId: string, hierarchyId: string) =>
+    request<HierarchyTreeNode[]>(`/workspaces/${workspaceId}/hierarchies/${hierarchyId}/tree`),
+
+  // parentEntityId: null makes it a root node in this hierarchy.
+  upsertHierarchyNode: (workspaceId: string, hierarchyId: string, entityId: string, parentEntityId: string | null) =>
+    request<HierarchyTreeNode>(`/workspaces/${workspaceId}/hierarchies/${hierarchyId}/nodes`, {
+      method: 'PUT',
+      body: JSON.stringify({ entityId, parentEntityId }),
+    }),
+
+  removeHierarchyNode: (workspaceId: string, hierarchyId: string, entityId: string) =>
+    request<{ removed: boolean }>(`/workspaces/${workspaceId}/hierarchies/${hierarchyId}/nodes/${entityId}`, {
+      method: 'DELETE',
+    }),
+
+  // Entity itself + every descendant within one hierarchy — how the Data
+  // page expands a rolled-up parent selection into its underlying members.
+  getHierarchyRollup: (workspaceId: string, hierarchyId: string, entityId: string) =>
+    request<HierarchyRollup>(`/workspaces/${workspaceId}/hierarchies/${hierarchyId}/rollup/${entityId}`),
+
+  // Every descendant across *every* hierarchy — used by the entity-delete
+  // confirmation to show what a cascade would take with it.
+  getEntityDescendants: (workspaceId: string, entityId: string) =>
+    request<{ descendants: EntityDescendant[]; uniqueEntityIds: string[] }>(
+      `/workspaces/${workspaceId}/hierarchies/descendants/${entityId}`,
+    ),
 
   // One cell of the Manual Entry grid — an empty `value` clears it.
   upsertManualValue: (

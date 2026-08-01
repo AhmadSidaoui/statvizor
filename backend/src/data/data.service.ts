@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { UnitsService } from '../units/units.service';
+import { HierarchiesService } from '../hierarchies/hierarchies.service';
 import { CreateSignalDto } from './dto/create-signal.dto';
 import { UpdateSignalDto } from './dto/update-signal.dto';
 import { CreateEntityDto } from './dto/create-entity.dto';
@@ -18,6 +19,7 @@ export class DataService {
     private readonly prisma: PrismaService,
     private readonly workspacesService: WorkspacesService,
     private readonly unitsService: UnitsService,
+    private readonly hierarchiesService: HierarchiesService,
   ) {}
 
   // Uses groupBy instead of a per-row `_count` include — Prisma turns a
@@ -79,14 +81,37 @@ export class DataService {
     return { deleted: true };
   }
 
-  async deleteEntity(userId: string, workspaceId: string, entityId: string) {
+  // cascadeChildren decides what happens to this entity's descendants across
+  // every hierarchy it's a parent in (there may be several): true deletes
+  // them too (and everything tied to them — their values cascade via each
+  // value table's own FK), false/undefined just detaches them (each becomes
+  // a root node in whichever hierarchy it was under this entity in — the
+  // DB's onDelete: SetNull on parentEntityId handles that automatically once
+  // this entity itself is deleted below). Callers that haven't checked for
+  // descendants first (deleteEntity is also called with no options from
+  // older/simpler flows) get the safe default: detach, never silently cascade.
+  async deleteEntity(userId: string, workspaceId: string, entityId: string, cascadeChildren = false) {
     await this.workspacesService.assertMembership(userId, workspaceId);
     const entity = await this.prisma.entity.findUnique({ where: { id: entityId } });
     if (!entity || entity.workspaceId !== workspaceId) {
       throw new NotFoundException('Entity not found');
     }
+
+    let descendantsDeleted = 0;
+    if (cascadeChildren) {
+      const { uniqueEntityIds } = await this.hierarchiesService.getDescendantsAcrossHierarchies(
+        userId,
+        workspaceId,
+        entityId,
+      );
+      if (uniqueEntityIds.length > 0) {
+        const result = await this.prisma.entity.deleteMany({ where: { id: { in: uniqueEntityIds } } });
+        descendantsDeleted = result.count;
+      }
+    }
+
     await this.prisma.entity.delete({ where: { id: entityId } });
-    return { deleted: true };
+    return { deleted: true, descendantsDeleted };
   }
 
   // Every distinct entity type in the workspace — used by Manual Entry's type

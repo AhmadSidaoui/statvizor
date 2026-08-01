@@ -3,8 +3,10 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  Min,
   MinLength,
   ValidateIf,
   ValidateNested,
@@ -50,6 +52,12 @@ export class CreateSourceDto {
   @IsString()
   sheetName?: string;
 
+  // file-type only — 0-indexed row the column headers are on.
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  headerRow?: number;
+
   @IsString()
   @MinLength(1)
   entityColumn: string;
@@ -73,4 +81,19 @@ export class CreateSourceDto {
   @ValidateNested({ each: true })
   @Type(() => SignalColumnDto)
   signalColumns: SignalColumnDto[];
+
+  // Optional hierarchy import mapping — set all three together to have every
+  // ingested row also resolve/create a parent entity and link it into the
+  // chosen hierarchy, or leave all three unset for no hierarchy mapping.
+  @IsOptional()
+  @IsString()
+  parentEntityColumn?: string;
+
+  @IsOptional()
+  @IsString()
+  parentEntityType?: string;
+
+  @IsOptional()
+  @IsString()
+  hierarchyId?: string;
 }

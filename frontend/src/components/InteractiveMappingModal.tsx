@@ -203,6 +203,11 @@ export function InteractiveMappingModal({ workspaceId, file, onClose, onCreated 
         type: 'file',
         fileId: file.id,
         sheetName: sheet.name,
+        // Without this the backend defaults to row 0 regardless of what was
+        // actually detected/shown here — silently misaligning every column
+        // the moment the source runs, for any sheet whose real header isn't
+        // on the very first row (e.g. a title banner above it).
+        headerRow: sheet.headerRow,
         entityColumn: entityColumn as string,
         entityType: entityType.trim(),
         timestampColumn: aggregationLevel === 'static' ? undefined : (timestampColumn as string),

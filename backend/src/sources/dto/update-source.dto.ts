@@ -3,8 +3,10 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  Min,
   MinLength,
   ValidateIf,
   ValidateNested,
@@ -42,6 +44,12 @@ export class UpdateSourceDto {
   @IsString()
   sheetName?: string;
 
+  // file-type only — 0-indexed row the column headers are on.
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  headerRow?: number;
+
   @IsOptional()
   @IsString()
   @MinLength(1)
@@ -69,4 +77,19 @@ export class UpdateSourceDto {
   @ValidateNested({ each: true })
   @Type(() => SignalColumnDto)
   signalColumns?: SignalColumnDto[];
+
+  // Optional hierarchy import mapping — an empty string clears that field
+  // (the service treats '' as "set to null" for these three specifically,
+  // since a real value is never legitimately empty here).
+  @IsOptional()
+  @IsString()
+  parentEntityColumn?: string;
+
+  @IsOptional()
+  @IsString()
+  parentEntityType?: string;
+
+  @IsOptional()
+  @IsString()
+  hierarchyId?: string;
 }

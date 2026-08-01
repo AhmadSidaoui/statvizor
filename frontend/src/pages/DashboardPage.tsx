@@ -11,6 +11,7 @@ import { ActiveProductsModal } from '../components/ActiveProductsModal';
 import { TrendComparisonPanel } from '../components/TrendComparisonPanel';
 import { DashboardImportDropzone } from '../components/DashboardImportDropzone';
 import { useToast } from '../components/ToastContext';
+import { useSourceRunToasts } from '../hooks/useSourceRunToasts';
 import './DashboardPage.css';
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -351,7 +352,14 @@ export function DashboardPage() {
     // every cell save, which would otherwise monopolize "Recent source
     // activity" the moment someone starts typing data in by hand.
     select: (data) => data.filter((s) => s.type !== 'manual'),
+    // Mirrors SourcesPage's polling — the drag-and-drop "reuse mapping" quick
+    // ingest can be triggered right here, so its progress needs to be live on
+    // this page too, not just after navigating to Sources.
+    refetchInterval: (query) => (query.state.data?.some((s) => s.lastRunStatus === 'running') ? 1500 : false),
+    refetchIntervalInBackground: true,
   });
+
+  useSourceRunToasts(sources, workspaceId);
 
   const { from, to, label: scopeLabel } = useMemo(
     () => computeScopeRange(scopeType, scopeYear, scopeMonth, scopeWeek, now),
@@ -510,7 +518,7 @@ export function DashboardPage() {
         <div className="card empty-state loading-pulse">Loading…</div>
       ) : !summary?.available ? (
         <div className="dashboard-empty-import">
-          <DashboardImportDropzone workspaceId={workspaceId} onImported={handleImported} />
+          <DashboardImportDropzone workspaceId={workspaceId} sources={sources} onImported={handleImported} />
           <div className="dashboard-empty-import-or">or</div>
           <Link to="/sources" className="btn btn-secondary">
             Set up a SQL source instead →
@@ -544,7 +552,7 @@ export function DashboardPage() {
 
           {tab === 'overview' && (
             <>
-              <DashboardImportDropzone workspaceId={workspaceId} onImported={handleImported} compact />
+              <DashboardImportDropzone workspaceId={workspaceId} sources={sources} onImported={handleImported} compact />
 
               <KpiStrip summary={summary} scopeLabel={scopeLabel} onActiveProductsClick={() => setActiveProductsOpen(true)} />
 

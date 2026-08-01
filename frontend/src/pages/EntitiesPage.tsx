@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError, EntityRecord } from '../api/client';
+import { api, ApiError, EntityDescendant, EntityRecord } from '../api/client';
 import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useToast } from '../components/ToastContext';
+import { HierarchyManager } from '../components/HierarchyManager';
+import { DeleteEntityModal } from '../components/DeleteEntityModal';
 import './DataPage.css';
 
 const SEARCH_DEBOUNCE_MS = 250;
@@ -14,6 +16,10 @@ export function EntitiesPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{ entity: EntityRecord; descendants: EntityDescendant[] } | null>(
+    null,
+  );
+  const [checkingDelete, setCheckingDelete] = useState<string | null>(null);
 
   useEffect(() => {
     const handle = setTimeout(() => setDebouncedSearch(search), SEARCH_DEBOUNCE_MS);
@@ -31,15 +37,33 @@ export function EntitiesPage() {
   });
   const error = queryError ? (queryError instanceof ApiError ? queryError.message : 'Could not load entities') : null;
 
-  async function handleDelete(entity: EntityRecord) {
-    const warning =
-      entity.valueCount > 0
-        ? `Delete entity "${entity.name}"? This will also delete ${entity.valueCount} recorded value(s) across all signals.`
-        : `Delete entity "${entity.name}"?`;
-    if (!confirm(warning)) return;
-    await api.deleteEntity(workspaceId, entity.id);
+  function invalidateAfterDelete() {
     queryClient.invalidateQueries({ queryKey: ['entities', workspaceId] });
-    showToast(`Deleted entity "${entity.name}".`, 'success');
+    queryClient.invalidateQueries({ queryKey: ['hierarchies', workspaceId] });
+    queryClient.invalidateQueries({ queryKey: ['hierarchy-tree', workspaceId] });
+  }
+
+  async function handleDeleteClick(entity: EntityRecord) {
+    setCheckingDelete(entity.id);
+    try {
+      const { descendants } = await api.getEntityDescendants(workspaceId, entity.id);
+      if (descendants.length === 0) {
+        const warning =
+          entity.valueCount > 0
+            ? `Delete entity "${entity.name}"? This will also delete ${entity.valueCount} recorded value(s) across all signals.`
+            : `Delete entity "${entity.name}"?`;
+        if (!confirm(warning)) return;
+        await api.deleteEntity(workspaceId, entity.id, false);
+        invalidateAfterDelete();
+        showToast(`Deleted entity "${entity.name}".`, 'success');
+        return;
+      }
+      setDeleteTarget({ entity, descendants });
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Could not check this entity', 'error');
+    } finally {
+      setCheckingDelete(null);
+    }
   }
 
   if (!currentWorkspace) {
@@ -56,6 +80,8 @@ export function EntitiesPage() {
       </div>
 
       {error && <div className="banner banner-error">{error}</div>}
+
+      <HierarchyManager workspaceId={workspaceId} />
 
       <div className="card connections-card">
         <div style={{ marginBottom: 12 }}>
@@ -98,8 +124,12 @@ export function EntitiesPage() {
                   <td>{entity.valueCount}</td>
                   <td>{new Date(entity.createdAt).toLocaleDateString()}</td>
                   <td className="conn-actions">
-                    <button className="btn btn-danger" onClick={() => handleDelete(entity)}>
-                      Delete
+                    <button
+                      className="btn btn-danger"
+                      onClick={() => handleDeleteClick(entity)}
+                      disabled={checkingDelete === entity.id}
+                    >
+                      {checkingDelete === entity.id ? 'Checking…' : 'Delete'}
                     </button>
                   </td>
                 </tr>
@@ -108,6 +138,27 @@ export function EntitiesPage() {
           </table>
         )}
       </div>
+
+      {deleteTarget && (
+        <DeleteEntityModal
+          workspaceId={workspaceId}
+          entity={deleteTarget.entity}
+          descendants={deleteTarget.descendants}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={(result) => {
+            const name = deleteTarget.entity.name;
+            setDeleteTarget(null);
+            invalidateAfterDelete();
+            showToast(
+              result.descendantsDeleted > 0
+                ? `Deleted "${name}" and ${result.descendantsDeleted} descendant(s).`
+                : `Deleted "${name}".`,
+              'success',
+            );
+          }}
+          onError={(message) => showToast(message, 'error')}
+        />
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { api, ApiError, DataSource } from '../api/client';
 import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useToast } from '../components/ToastContext';
 import { SourceFormModal } from '../components/SourceFormModal';
+import { useSourceRunToasts } from '../hooks/useSourceRunToasts';
 import './DataPage.css';
 
 type RunMode = 'full' | 'incremental';
@@ -175,24 +176,7 @@ export function SourcesPage() {
   const queryErr = sourcesError ?? connectionsError;
   const error = queryErr ? (queryErr instanceof ApiError ? queryErr.message : 'Could not load sources') : null;
 
-  // Toast on a running -> success/failed transition, tracked by diffing
-  // against the previous poll's data (React Query gives a fresh array each
-  // fetch, so identity alone can't tell us what changed).
-  const prevSourcesRef = useRef<DataSource[]>([]);
-  useEffect(() => {
-    const previous = prevSourcesRef.current;
-    for (const s of sources) {
-      const prev = previous.find((p) => p.id === s.id);
-      if (prev?.lastRunStatus === 'running' && s.lastRunStatus !== 'running') {
-        if (s.lastRunStatus === 'success') {
-          showToast(`"${s.name}" ran successfully — ${s.lastRunMessage ?? 'done'}.`, 'success');
-        } else if (s.lastRunStatus === 'failed') {
-          showToast(`"${s.name}" failed to run: ${s.lastRunMessage ?? 'Unknown error'}`, 'error');
-        }
-      }
-    }
-    prevSourcesRef.current = sources;
-  }, [sources, showToast]);
+  useSourceRunToasts(sources, workspaceId);
 
   async function handleRun(source: DataSource, mode: RunMode) {
     try {

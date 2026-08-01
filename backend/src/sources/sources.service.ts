@@ -28,8 +28,31 @@ export class SourcesService {
     private readonly filesService: FilesService,
   ) {}
 
+  // All three hierarchy-mapping fields travel together — a partial mapping
+  // (e.g. a column but no hierarchy picked) can't do anything useful and
+  // usually means the form wasn't finished, so it's rejected rather than
+  // silently ignored.
+  private async validateHierarchyMapping(
+    workspaceId: string,
+    dto: { parentEntityColumn?: string; parentEntityType?: string; hierarchyId?: string },
+  ) {
+    const fields = [dto.parentEntityColumn, dto.parentEntityType, dto.hierarchyId];
+    const setCount = fields.filter((f) => f !== undefined && f !== '').length;
+    if (setCount === 0) return;
+    if (setCount < 3) {
+      throw new BadRequestException(
+        'Hierarchy mapping needs a parent column, a parent entity type, and a hierarchy — all three or none',
+      );
+    }
+    const hierarchy = await this.prisma.hierarchy.findUnique({ where: { id: dto.hierarchyId } });
+    if (!hierarchy || hierarchy.workspaceId !== workspaceId) {
+      throw new BadRequestException('Hierarchy not found');
+    }
+  }
+
   async create(userId: string, workspaceId: string, dto: CreateSourceDto) {
     await this.workspacesService.assertMembership(userId, workspaceId);
+    await this.validateHierarchyMapping(workspaceId, dto);
 
     if (dto.type === 'sql') {
       if (!dto.connectionId || !dto.query) {
@@ -50,6 +73,9 @@ export class SourcesService {
           timestampColumn: dto.timestampColumn,
           aggregationLevel: dto.aggregationLevel,
           signalColumns: dto.signalColumns as unknown as Prisma.InputJsonValue,
+          parentEntityColumn: dto.parentEntityColumn || null,
+          parentEntityType: dto.parentEntityType || null,
+          hierarchyId: dto.hierarchyId || null,
         },
       });
     }
@@ -66,12 +92,16 @@ export class SourcesService {
         type: 'file',
         fileId: dto.fileId,
         sheetName: dto.sheetName,
+        headerRow: dto.headerRow ?? 0,
         name: dto.name,
         entityColumn: dto.entityColumn,
         entityType: dto.entityType,
         timestampColumn: dto.timestampColumn,
         aggregationLevel: dto.aggregationLevel,
         signalColumns: dto.signalColumns as unknown as Prisma.InputJsonValue,
+        parentEntityColumn: dto.parentEntityColumn || null,
+        parentEntityType: dto.parentEntityType || null,
+        hierarchyId: dto.hierarchyId || null,
       },
     });
   }
@@ -96,6 +126,17 @@ export class SourcesService {
 
   async update(userId: string, workspaceId: string, sourceId: string, dto: UpdateSourceDto) {
     const source = await this.findOwnedSource(userId, workspaceId, sourceId);
+
+    // Validate against the *merged* result (existing + incoming), not the
+    // DTO in isolation — a PATCH that only touches one of the three
+    // hierarchy-mapping fields should still be checked against whatever the
+    // other two already are on the source, and an empty string clears a field.
+    const mergedHierarchyMapping = {
+      parentEntityColumn: dto.parentEntityColumn !== undefined ? dto.parentEntityColumn : (source.parentEntityColumn ?? undefined),
+      parentEntityType: dto.parentEntityType !== undefined ? dto.parentEntityType : (source.parentEntityType ?? undefined),
+      hierarchyId: dto.hierarchyId !== undefined ? dto.hierarchyId : (source.hierarchyId ?? undefined),
+    };
+    await this.validateHierarchyMapping(workspaceId, mergedHierarchyMapping);
 
     const targetType = dto.type ?? source.type;
     if (targetType === 'sql') {
@@ -128,6 +169,7 @@ export class SourcesService {
         ...(dto.query !== undefined && { query: dto.query }),
         ...(dto.fileId !== undefined && { fileId: dto.fileId }),
         ...(dto.sheetName !== undefined && { sheetName: dto.sheetName }),
+        ...(dto.headerRow !== undefined && { headerRow: dto.headerRow }),
         ...(dto.entityColumn !== undefined && { entityColumn: dto.entityColumn }),
         ...(dto.entityType !== undefined && { entityType: dto.entityType }),
         ...(dto.timestampColumn !== undefined && { timestampColumn: dto.timestampColumn }),
@@ -135,6 +177,9 @@ export class SourcesService {
         ...(dto.signalColumns !== undefined && {
           signalColumns: dto.signalColumns as unknown as Prisma.InputJsonValue,
         }),
+        ...(dto.parentEntityColumn !== undefined && { parentEntityColumn: dto.parentEntityColumn || null }),
+        ...(dto.parentEntityType !== undefined && { parentEntityType: dto.parentEntityType || null }),
+        ...(dto.hierarchyId !== undefined && { hierarchyId: dto.hierarchyId || null }),
       },
     });
   }
@@ -295,13 +340,13 @@ export class SourcesService {
   private async fetchFileRows(
     userId: string,
     workspaceId: string,
-    source: { fileId: string | null; sheetName: string | null },
+    source: { fileId: string | null; sheetName: string | null; headerRow: number },
   ): Promise<Record<string, unknown>[]> {
     if (!source.fileId || !source.sheetName) {
       throw new BadRequestException('This source is missing its file or sheet');
     }
     const file = await this.filesService.getOwnedFile(userId, workspaceId, source.fileId);
-    return this.filesService.parseSheetRows(Buffer.from(file.data), source.sheetName);
+    return this.filesService.parseSheetRows(Buffer.from(file.data), source.sheetName, source.headerRow);
   }
 
   private async ingestRows(
@@ -313,6 +358,9 @@ export class SourcesService {
       timestampColumn: string | null;
       aggregationLevel: string;
       signalColumns: Prisma.JsonValue;
+      parentEntityColumn: string | null;
+      parentEntityType: string | null;
+      hierarchyId: string | null;
     },
     rows: Record<string, unknown>[],
     since: Date | null,
@@ -326,6 +374,7 @@ export class SourcesService {
       );
       const entityMap = await this.resolveEntityIds(workspaceId, source.entityType, entityNames);
       const signalMap = await this.resolveSignalIds(workspaceId, signalColumns, source.aggregationLevel);
+      await this.applyHierarchyMapping(workspaceId, source, rows, entityMap);
       return this.ingestStaticRows(source, rows, entityMap, signalMap, entityNames.length, onWriting);
     }
 
@@ -339,12 +388,32 @@ export class SourcesService {
       since && isDaily ? new Date(Date.UTC(since.getUTCFullYear(), since.getUTCMonth(), since.getUTCDate())) : since;
     const rawValueRows: { entityName: string; entityId?: string; signal: SignalColumnDto; when: Date; value: number }[] =
       [];
+    // Tracked separately from the incremental sinceCutoff skip below — this
+    // counts rows that aren't real records at all (title banners, embedded
+    // summary/total rows, blank padding rows) so a bad column mapping (e.g.
+    // a "date" column that's only filled on the first row of each day) shows
+    // up as a visible skip count instead of a silently tiny import.
+    let skippedRows = 0;
     for (const row of rows) {
       const entityName = String(row[source.entityColumn]);
       // Non-static sources are validated (create/update DTOs) to always have a timestampColumn.
       const rawTimestamp = row[source.timestampColumn!];
-      const when = rawTimestamp instanceof Date ? rawTimestamp : new Date(rawTimestamp as string | number);
-      if (!entityName || entityName === 'null' || Number.isNaN(when.getTime())) continue;
+      // A blank cell must be treated as "no timestamp", not parsed — new
+      // Date(null) coerces to the Unix epoch (a "valid" date that passes the
+      // NaN check below) instead of failing, which would otherwise silently
+      // misdate a real row to 1970-01-01 rather than skip it. This is exactly
+      // what a sparsely-filled column (e.g. a "date" cell only present on the
+      // first row of each day, blank on the rest) hits on every blank row.
+      const when =
+        rawTimestamp === null || rawTimestamp === undefined || rawTimestamp === ''
+          ? null
+          : rawTimestamp instanceof Date
+            ? rawTimestamp
+            : new Date(rawTimestamp as string | number);
+      if (!entityName || entityName === 'null' || !when || Number.isNaN(when.getTime())) {
+        skippedRows += 1;
+        continue;
+      }
       if (sinceCutoff && when < sinceCutoff) continue;
       for (const sc of signalColumns) {
         const raw = row[sc.column];
@@ -358,20 +427,27 @@ export class SourcesService {
     const entityNames = Array.from(new Set(rawValueRows.map((r) => r.entityName)));
     const entityMap = await this.resolveEntityIds(workspaceId, source.entityType, entityNames);
     const signalMap = await this.resolveSignalIds(workspaceId, signalColumns, source.aggregationLevel);
+    await this.applyHierarchyMapping(workspaceId, source, rows, entityMap);
 
     const valueRows: { entityId: string; signalId: string; when: Date; value: number }[] = [];
     for (const r of rawValueRows) {
       const entityId = entityMap.get(r.entityName);
       if (!entityId) continue;
-      valueRows.push({ entityId, signalId: signalMap.get(r.signal.signal)!, when: r.when, value: r.value });
+      // DailyValue.date is a @db.Date column — floor to the UTC calendar day
+      // here so two sales of the same product at different times of the same
+      // day (e.g. a timestamp column with full time-of-day precision, like a
+      // per-transaction log) land on the same key below instead of each
+      // trying to claim their own row and colliding on the unique index.
+      const when = isDaily ? new Date(Date.UTC(r.when.getUTCFullYear(), r.when.getUTCMonth(), r.when.getUTCDate())) : r.when;
+      valueRows.push({ entityId, signalId: signalMap.get(r.signal.signal)!, when, value: r.value });
     }
 
     // Two source rows can legitimately map to the same entity+signal+timestamp
     // (e.g. a query grouped by an extra dimension we don't model, like currency,
-    // producing separate rows for the same item/date) — collapse them by
-    // summing, matching the SUM() aggregation the source query itself already
-    // performs, instead of letting DailyValue/HighFrequencyValue's unique
-    // index reject the second row and fail the whole run.
+    // producing separate rows for the same item/date; or, for daily sources,
+    // several transactions for the same product on the same day) — collapse
+    // them by summing, instead of letting DailyValue/HighFrequencyValue's
+    // unique index reject the second row and fail the whole run.
     const merged = new Map<string, { entityId: string; signalId: string; when: Date; value: number }>();
     for (const r of valueRows) {
       const key = `${r.entityId}:${r.signalId}:${r.when.getTime()}`;
@@ -420,10 +496,17 @@ export class SourcesService {
     }
 
     const scopeLabel = since ? ` (incremental since ${since.toISOString().slice(0, 10)})` : '';
+    // Only worth mentioning once it's a meaningful fraction of the source —
+    // a handful of blank rows in an otherwise-clean sheet isn't news.
+    const skipLabel =
+      skippedRows > 0 && skippedRows >= rows.length * 0.1
+        ? ` — ${skippedRows} row${skippedRows === 1 ? '' : 's'} skipped (no matching entity or valid date/time)`
+        : '';
     return {
       imported: mergedRows.length,
       entities: entityNames.length,
-      message: `Imported ${mergedRows.length} values across ${entityNames.length} entities${scopeLabel}`,
+      skipped: skippedRows,
+      message: `Imported ${mergedRows.length} values across ${entityNames.length} entities${scopeLabel}${skipLabel}`,
     };
   }
 
@@ -478,6 +561,67 @@ export class SourcesService {
       entities: entityCount,
       message: `Imported ${staticRows.length} static values across ${entityCount} entities`,
     };
+  }
+
+  // Optional: when a source has a hierarchy mapping configured, resolve each
+  // row's parent-entity value into an entity (creating it if new, same as any
+  // other entity) and link the row's own entity under it in that hierarchy.
+  // No cycle-checking here (unlike the interactive "assign parent" UI) — a
+  // bulk import is assumed to represent a legitimate tree; a malformed sheet
+  // producing a cycle is a rare edge case not worth guarding in the hot path.
+  private async applyHierarchyMapping(
+    workspaceId: string,
+    source: {
+      entityColumn: string;
+      parentEntityColumn: string | null;
+      parentEntityType: string | null;
+      hierarchyId: string | null;
+    },
+    rows: Record<string, unknown>[],
+    entityMap: Map<string, string>,
+  ) {
+    if (!source.parentEntityColumn || !source.parentEntityType || !source.hierarchyId) return;
+
+    const childToParentName = new Map<string, string>();
+    for (const row of rows) {
+      const childName = String(row[source.entityColumn]);
+      if (!childName || childName === 'null' || !entityMap.has(childName)) continue;
+      const parentRaw = row[source.parentEntityColumn];
+      if (parentRaw === null || parentRaw === undefined || parentRaw === '') continue;
+      childToParentName.set(childName, String(parentRaw));
+    }
+    if (childToParentName.size === 0) return;
+
+    const parentNames = Array.from(new Set(childToParentName.values()));
+    const parentMap = await this.resolveEntityIds(workspaceId, source.parentEntityType, parentNames);
+
+    // A parent entity needs a node of its own too, or it's an invisible
+    // orphan — referenced as somebody's parentEntityId but with no row to
+    // render in the tree, silently hiding every child underneath it. Default
+    // new parents to root; `update: {}` is a no-op for one that already has
+    // a node (e.g. a user nested it under something else by hand), so a
+    // re-run never stomps on a manual placement.
+    const parentIds = Array.from(new Set(parentMap.values()));
+    await Promise.all(
+      parentIds.map((parentId) =>
+        this.prisma.hierarchyNode.upsert({
+          where: { hierarchyId_entityId: { hierarchyId: source.hierarchyId!, entityId: parentId } },
+          create: { hierarchyId: source.hierarchyId!, entityId: parentId, parentEntityId: null },
+          update: {},
+        }),
+      ),
+    );
+
+    for (const [childName, parentName] of childToParentName) {
+      const childId = entityMap.get(childName);
+      const parentId = parentMap.get(parentName);
+      if (!childId || !parentId || childId === parentId) continue;
+      await this.prisma.hierarchyNode.upsert({
+        where: { hierarchyId_entityId: { hierarchyId: source.hierarchyId, entityId: childId } },
+        create: { hierarchyId: source.hierarchyId, entityId: childId, parentEntityId: parentId },
+        update: { parentEntityId: parentId },
+      });
+    }
   }
 
   private async resolveEntityIds(workspaceId: string, entityType: string, names: string[]) {

@@ -32,6 +32,7 @@ model Workspace {
   savedViews    SavedView[]
   units               Unit[]
   unitConversionRates UnitConversionRate[]
+  hierarchies         Hierarchy[]
 }
 
 // Join table so a user can belong to more than one workspace.
@@ -83,7 +84,52 @@ model Entity {
   highFrequencyValues HighFrequencyValue[]
   staticValues        StaticValue[]
 
+  // Hierarchy membership — an entity can sit in more than one named hierarchy
+  // at once (e.g. a Product Hierarchy and a Regional Hierarchy), each with
+  // its own parent. hierarchyNodes is this entity's own membership rows;
+  // parentOfNodes is every node elsewhere that points at this entity as parent.
+  hierarchyNodes  HierarchyNode[] @relation("HierarchyNodeEntity")
+  parentOfNodes   HierarchyNode[] @relation("HierarchyNodeParent")
+
   @@unique([workspaceId, type, name])
+}
+
+// A named tree of entities within a workspace (e.g. "Product Hierarchy").
+// Multiple hierarchies can coexist so the same entities can be organized
+// different ways (product grouping vs. region vs. anything else).
+model Hierarchy {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  nodes       HierarchyNode[]
+  dataSources DataSource[]
+
+  @@unique([workspaceId, name])
+}
+
+// One entity's position within one hierarchy — parentEntityId null means
+// it's a root node in that hierarchy. onDelete: SetNull on parentEntityId is
+// a safety net only; the actual "delete this parent's children too, or just
+// detach them" choice is made explicitly in application code (DataService.deleteEntity).
+model HierarchyNode {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+
+  hierarchyId String
+  hierarchy   Hierarchy @relation(fields: [hierarchyId], references: [id], onDelete: Cascade)
+
+  entityId String
+  entity   Entity @relation("HierarchyNodeEntity", fields: [entityId], references: [id], onDelete: Cascade)
+
+  parentEntityId String?
+  parentEntity   Entity? @relation("HierarchyNodeParent", fields: [parentEntityId], references: [id], onDelete: SetNull)
+
+  @@unique([hierarchyId, entityId])
+  @@index([hierarchyId, parentEntityId])
 }
 
 // A named measure — sales_amount, units_sold, temperature. Its aggregationLevel
@@ -157,6 +203,16 @@ model DataSource {
   fileId    String? // file-type only
   file      UploadedFile? @relation(fields: [fileId], references: [id], onDelete: Cascade)
   sheetName String? // file-type only
+  headerRow Int     @default(0) // file-type only — 0-indexed row the column headers are on (rows above it, e.g. title banners, are ignored)
+
+  // Optional hierarchy import mapping — when set, every ingested row also
+  // resolves/creates a parent entity (of parentEntityType) from
+  // parentEntityColumn's value and links row's entity -> parent within
+  // this hierarchy. All three must be set together or not at all.
+  parentEntityColumn String?
+  parentEntityType   String?
+  hierarchyId        String?
+  hierarchy          Hierarchy? @relation(fields: [hierarchyId], references: [id], onDelete: SetNull)
 
   workspaceId String
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

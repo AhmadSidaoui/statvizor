@@ -7,7 +7,7 @@ import { useToast } from '../components/ToastContext';
 import { TimeSeriesChart } from '../components/TimeSeriesChart';
 import type { HighlightWindow } from '../components/TimeSeriesChart';
 import { PivotGrid } from '../components/PivotGrid';
-import { EntityPicker } from '../components/EntityPicker';
+import { EntityPicker, HierarchySelection } from '../components/EntityPicker';
 import { StaticDataView } from '../components/StaticDataView';
 import { SaveViewModal } from '../components/SaveViewModal';
 import { AggregationMethod, aggregateRecords, Period, pickDefaultPeriod } from '../utils/timeBuckets';
@@ -77,6 +77,7 @@ export function DataPage() {
   const [viewMode, setViewMode] = useState<ViewMode>('chart');
   const [chartType, setChartType] = useState<'line' | 'bar'>('line');
   const [selectedEntities, setSelectedEntities] = useState<string[]>([]);
+  const [hierarchySelections, setHierarchySelections] = useState<HierarchySelection[]>([]);
   const [highlightOn, setHighlightOn] = useState(false);
   const [highlightMode, setHighlightMode] = useState<HighlightMode>('months');
   const [highlightStartMonth, setHighlightStartMonth] = useState(7); // Aug
@@ -110,6 +111,7 @@ export function DataPage() {
     setSignalId(resolvedSignalId);
 
     if (config.selectedEntities) setSelectedEntities(config.selectedEntities);
+    if (config.hierarchySelections) setHierarchySelections(config.hierarchySelections);
 
     if (config.preset) {
       if (config.preset !== preset) suppressPeriodFromPresetRef.current = true;
@@ -178,6 +180,7 @@ export function DataPage() {
       suppressAutoEntitiesRef.current = false;
       return;
     }
+    setHierarchySelections([]);
     api
       .listEntities(workspaceId, signalId, { limit: DEFAULT_ENTITY_COUNT })
       .then((entities) => setSelectedEntities(entities.map((e) => e.entityName)))
@@ -199,13 +202,23 @@ export function DataPage() {
     }
   }, [preset]);
 
+  // Every leaf entity name actually needed from the server — plain picks
+  // plus every hierarchy selection's already-resolved member list, deduped
+  // (a leaf picked both directly and via a rolled-up ancestor should only be
+  // fetched once).
+  const queryEntityNames = useMemo(() => {
+    const names = new Set(selectedEntities);
+    for (const h of hierarchySelections) for (const n of h.memberNames) names.add(n);
+    return Array.from(names);
+  }, [selectedEntities, hierarchySelections]);
+
   // Debounced so a rapid burst of selection changes (search + check several
   // boxes, or "Select all") doesn't fire a request per click.
-  const [debouncedEntities, setDebouncedEntities] = useState<string[]>(selectedEntities);
+  const [debouncedEntities, setDebouncedEntities] = useState<string[]>(queryEntityNames);
   useEffect(() => {
-    const handle = setTimeout(() => setDebouncedEntities(selectedEntities), 250);
+    const handle = setTimeout(() => setDebouncedEntities(queryEntityNames), 250);
     return () => clearTimeout(handle);
-  }, [selectedEntities]);
+  }, [queryEntityNames]);
 
   const {
     data: records = [],
@@ -272,6 +285,7 @@ export function DataPage() {
             viewMode,
             chartType,
             selectedEntities,
+            hierarchySelections,
             highlightOn,
             highlightMode,
             highlightStartMonth,
@@ -291,6 +305,7 @@ export function DataPage() {
       viewMode,
       chartType,
       selectedEntities,
+      hierarchySelections,
       highlightOn,
       highlightMode,
       highlightStartMonth,
@@ -300,16 +315,44 @@ export function DataPage() {
     ],
   );
 
+  // Every leaf entity name that's part of a rolled-up hierarchy pick, mapped
+  // to that pick's display label — a leaf never belongs to more than one
+  // hierarchy selection at once in practice (the picker only lets you check
+  // one node at a time per hierarchy), so last-wins here is a non-issue.
+  const rollupLabelByName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const h of hierarchySelections) for (const n of h.memberNames) map.set(n, h.label);
+    return map;
+  }, [hierarchySelections]);
+
+  // The full set of series/rows the chart, grid, and CSV export should show —
+  // plain picks by their own name, plus one entry per rolled-up hierarchy
+  // selection (by its label, not its members' names).
+  const effectiveSelectedEntities = useMemo(
+    () => [...selectedEntities, ...hierarchySelections.map((h) => h.label)],
+    [selectedEntities, hierarchySelections],
+  );
+
+  // Relabel each fetched record from its raw entity name to whichever
+  // rolled-up selection it belongs to (if any) *before* filtering — multiple
+  // raw records sharing the same relabeled name naturally sum together in
+  // the existing per-bucket aggregation, which is what makes a parent
+  // selection read as one summed series with no changes needed downstream.
+  const displayRecords = useMemo(
+    () => records.map((r) => ({ ...r, entityName: rollupLabelByName.get(r.entityName) ?? r.entityName })),
+    [records, rollupLabelByName],
+  );
+
   // The server now only ever returns the selected entities' rows — this is
   // just a safety net against a stale response landing after the selection
   // changed again mid-flight, not the primary filter.
   const filteredRecords = useMemo(
-    () => records.filter((r) => selectedEntities.includes(r.entityName)),
-    [records, selectedEntities],
+    () => displayRecords.filter((r) => effectiveSelectedEntities.includes(r.entityName)),
+    [displayRecords, effectiveSelectedEntities],
   );
 
   function handleExport() {
-    const data = aggregateRecords(filteredRecords, selectedEntities, period, method, cumulative, groupByEntity);
+    const data = aggregateRecords(filteredRecords, effectiveSelectedEntities, period, method, cumulative, groupByEntity);
     const headers = [groupByEntity ? 'Product' : 'Total', ...data.buckets.map((b) => b.label)];
     const rows = data.seriesNames.map((series) => [
       series,
@@ -643,6 +686,8 @@ export function DataPage() {
           signalId={signalId}
           selected={selectedEntities}
           onChange={setSelectedEntities}
+          hierarchySelections={hierarchySelections}
+          onHierarchySelectionsChange={setHierarchySelections}
         />
 
         <div className="data-chart-area" style={{ position: 'relative' }}>
@@ -662,7 +707,7 @@ export function DataPage() {
               {viewMode === 'chart' ? (
                 <TimeSeriesChart
                   records={filteredRecords}
-                  selectedEntities={selectedEntities}
+                  selectedEntities={effectiveSelectedEntities}
                   chartType={chartType}
                   period={period}
                   method={method}
@@ -673,7 +718,7 @@ export function DataPage() {
               ) : (
                 <PivotGrid
                   records={filteredRecords}
-                  selectedEntities={selectedEntities}
+                  selectedEntities={effectiveSelectedEntities}
                   period={period}
                   method={method}
                   cumulative={cumulative}

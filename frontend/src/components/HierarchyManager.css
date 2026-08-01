@@ -1,0 +1,170 @@
+.hierarchy-card {
+  padding: 16px 18px 18px;
+  margin-bottom: 16px;
+}
+
+.hierarchy-intro {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+  margin: 0 0 14px;
+  max-width: 640px;
+}
+
+.hierarchy-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.hierarchy-remove-btn {
+  color: var(--color-danger);
+}
+
+.hierarchy-tree {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 6px 4px;
+  margin-bottom: 12px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.hierarchy-node-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  transition: background-color var(--transition-fast);
+}
+
+.hierarchy-node-row:hover {
+  background: var(--color-bg);
+}
+
+.hierarchy-node-row:hover .hierarchy-node-actions {
+  opacity: 1;
+}
+
+.hierarchy-expand-btn {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hierarchy-expand-spacer {
+  flex-shrink: 0;
+  width: 18px;
+}
+
+.hierarchy-node-name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.hierarchy-node-type {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  background: var(--color-bg);
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-left: 2px;
+}
+
+.hierarchy-node-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+  flex-shrink: 0;
+}
+
+.hierarchy-search-results {
+  margin-top: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.hierarchy-search-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 8px 10px;
+  font-size: 13px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.hierarchy-search-result:last-child {
+  border-bottom: none;
+}
+
+.hierarchy-search-result:hover {
+  background: var(--color-bg);
+}
+
+.hierarchy-descendant-list {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  max-height: 240px;
+  overflow-y: auto;
+  margin-bottom: 4px;
+}
+
+.hierarchy-descendant-group-wrap:not(:last-child) {
+  margin-bottom: 10px;
+}
+
+.hierarchy-descendant-group {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  margin-bottom: 4px;
+}
+
+.hierarchy-descendant-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  padding: 3px 0;
+}
+
+@media (max-width: 720px) {
+  .hierarchy-node-actions {
+    opacity: 1;
+    gap: 8px;
+  }
+
+  .hierarchy-controls {
+    width: 100%;
+  }
+
+  .hierarchy-controls .data-select,
+  .hierarchy-controls .manual-inline-input {
+    flex: 1;
+    min-width: 0;
+  }
+}

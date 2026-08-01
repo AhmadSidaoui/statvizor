@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   Post,
+  Query,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -33,6 +34,19 @@ export class FilesController {
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
     return this.filesService.list(user.userId, workspaceId);
+  }
+
+  // Re-parses an already-uploaded file's sheet with a chosen header row —
+  // lets the UI correct a wrong auto-detected header without re-uploading.
+  @Get(':fileId/preview')
+  previewSheet(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Param('fileId') fileId: string,
+    @Query('sheetName') sheetName: string,
+    @Query('headerRow') headerRow: string,
+  ) {
+    return this.filesService.previewSheet(user.userId, workspaceId, fileId, sheetName, Number(headerRow) || 0);
   }
 
   @Delete(':fileId')
