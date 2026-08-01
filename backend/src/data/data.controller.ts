@@ -144,8 +144,13 @@ export class DataController {
   ) {
     // Defensive fallback (trailing 30 days) if the caller omits the window —
     // the dashboard always sends an explicit range for the period it picked.
-    const toDate = to ? new Date(to) : new Date();
-    const fromDate = from ? new Date(from) : new Date(toDate.getTime() - 30 * 24 * 60 * 60 * 1000);
+    // `from`/`to` arrive as bare "YYYY-MM-DD" dates — pinning them to the
+    // start/end of that day (rather than trusting new Date(...)'s midnight
+    // default for both) matters once from and to can be the *same* calendar
+    // date (a single-day scope): without this, both would parse to the same
+    // midnight instant, collapsing the "previous period" window to zero.
+    const toDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date();
+    const fromDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date(toDate.getTime() - 30 * 24 * 60 * 60 * 1000);
     return this.dataService.getFinancialSummary(user.userId, workspaceId, fromDate, toDate, displayUnit);
   }
 

@@ -4,6 +4,7 @@ import { api, setAuthToken, getAuthToken, setUnauthorizedHandler } from '../api/
 interface AuthUser {
   id: string;
   email: string;
+  isAdmin: boolean;
 }
 
 interface AuthContextValue {
@@ -11,7 +12,9 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   sessionExpired: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string) => Promise<void>;
+  // Returns the backend's confirmation message — there's no session to log
+  // into yet, the account still needs email verification + admin approval.
+  register: (email: string, password: string) => Promise<string>;
   logout: () => void;
 }
 
@@ -48,13 +51,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [persist],
   );
 
-  const register = useCallback(
-    async (email: string, password: string) => {
-      const res = await api.register(email, password);
-      persist(res.accessToken, res.user);
-    },
-    [persist],
-  );
+  const register = useCallback(async (email: string, password: string) => {
+    const res = await api.register(email, password);
+    return res.message;
+  }, []);
 
   const logout = useCallback(() => {
     setAuthToken(null);

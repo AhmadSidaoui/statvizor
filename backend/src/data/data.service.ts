@@ -436,6 +436,33 @@ export class DataService {
     };
   }
 
+  // Which daily Signal the Dashboard's revenue figures are computed from —
+  // an explicit per-workspace choice (Workspace.revenueSignalId, set via
+  // WorkspacesService.updateRevenueSignal) wins when present; otherwise falls
+  // back to the original heuristic (exact name match, else alphabetically
+  // first daily signal), which stays in place for workspaces that never set
+  // an explicit choice so nothing regresses for them.
+  private async resolveRevenueSignal(workspaceId: string) {
+    const workspace = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { revenueSignalId: true },
+    });
+    if (workspace?.revenueSignalId) {
+      const explicit = await this.prisma.signal.findUnique({ where: { id: workspace.revenueSignalId } });
+      if (explicit) return explicit;
+    }
+
+    return (
+      (await this.prisma.signal.findFirst({
+        where: { workspaceId, name: 'sales_amount', aggregationLevel: 'daily' },
+      })) ??
+      (await this.prisma.signal.findFirst({
+        where: { workspaceId, aggregationLevel: 'daily' },
+        orderBy: { name: 'asc' },
+      }))
+    );
+  }
+
   // Everything the Dashboard's financial view needs, in one call — this DB is
   // a remote host where round trips (not query cost) dominate latency, so this
   // batches every aggregate the page needs into one Promise.all rather than
@@ -446,14 +473,7 @@ export class DataService {
   async getFinancialSummary(userId: string, workspaceId: string, from: Date, to: Date, displayUnit?: string) {
     await this.workspacesService.assertMembership(userId, workspaceId);
 
-    const revenueSignal =
-      (await this.prisma.signal.findFirst({
-        where: { workspaceId, name: 'sales_amount', aggregationLevel: 'daily' },
-      })) ??
-      (await this.prisma.signal.findFirst({
-        where: { workspaceId, aggregationLevel: 'daily' },
-        orderBy: { name: 'asc' },
-      }));
+    const revenueSignal = await this.resolveRevenueSignal(workspaceId);
 
     if (!revenueSignal) {
       return {
@@ -602,14 +622,7 @@ export class DataService {
   async getRevenueHistory(userId: string, workspaceId: string, displayUnit?: string) {
     await this.workspacesService.assertMembership(userId, workspaceId);
 
-    const revenueSignal =
-      (await this.prisma.signal.findFirst({
-        where: { workspaceId, name: 'sales_amount', aggregationLevel: 'daily' },
-      })) ??
-      (await this.prisma.signal.findFirst({
-        where: { workspaceId, aggregationLevel: 'daily' },
-        orderBy: { name: 'asc' },
-      }));
+    const revenueSignal = await this.resolveRevenueSignal(workspaceId);
 
     if (!revenueSignal) {
       return { available: false as const, currency: null, history: [] };

@@ -1,5 +1,10 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+
+// The frontend cropper always renders a fixed small output, but this is a
+// defensive server-side cap regardless of what actually sends the request —
+// ~1.5MB of raw image data, comfortably more than a cropped icon needs.
+const MAX_LOGO_DATA_URL_LENGTH = 2_000_000;
 
 @Injectable()
 export class WorkspacesService {
@@ -60,6 +65,51 @@ export class WorkspacesService {
     ]);
 
     return { wiped: true };
+  }
+
+  // Owner-only, matching the Settings page's existing gate for workspace-level
+  // changes. logoDataUrl === null clears it (reverts the sidebar to the
+  // default mark); a real value must look like an image data URL and stay
+  // under the size cap.
+  async updateLogo(userId: string, workspaceId: string, logoDataUrl: string | null | undefined) {
+    await this.assertOwner(userId, workspaceId);
+
+    if (logoDataUrl) {
+      if (!logoDataUrl.startsWith('data:image/')) {
+        throw new BadRequestException('Logo must be an image');
+      }
+      if (logoDataUrl.length > MAX_LOGO_DATA_URL_LENGTH) {
+        throw new BadRequestException('Logo image is too large');
+      }
+    }
+
+    return this.prisma.workspace.update({
+      where: { id: workspaceId },
+      data: { logoDataUrl: logoDataUrl ?? null },
+    });
+  }
+
+  // Any member can set this (not owner-only, unlike logo/wipe) — it's a
+  // dashboard-configuration choice, not a destructive or administrative one.
+  // signalId === null clears the override, reverting to DataService's
+  // name-based auto-detect heuristic.
+  async updateRevenueSignal(userId: string, workspaceId: string, signalId: string | null) {
+    await this.assertMembership(userId, workspaceId);
+
+    if (signalId) {
+      const signal = await this.prisma.signal.findUnique({ where: { id: signalId } });
+      if (!signal || signal.workspaceId !== workspaceId) {
+        throw new BadRequestException('Signal not found in this workspace');
+      }
+      if (signal.aggregationLevel !== 'daily') {
+        throw new BadRequestException('Only a daily signal can be used as the revenue signal');
+      }
+    }
+
+    return this.prisma.workspace.update({
+      where: { id: workspaceId },
+      data: { revenueSignalId: signalId },
+    });
   }
 
   // Cheap aggregate counts for the Dashboard page — computed via prisma.count()

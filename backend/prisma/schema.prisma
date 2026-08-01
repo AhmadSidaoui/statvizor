@@ -13,6 +13,18 @@ model User {
   passwordHash String
   createdAt    DateTime          @default(now())
   memberships  WorkspaceMember[]
+
+  // Platform-level (not per-workspace) super-user — can manage all users,
+  // approve/reject signups, grant workspace access, and create workspaces.
+  isAdmin Boolean @default(false)
+
+  // Signup gate: must verify email, then an admin must approve, before login
+  // succeeds. Non-admin accounts start unverified/"pending"; admin accounts
+  // are seeded directly as verified/"approved" and never go through this.
+  emailVerified              Boolean   @default(false)
+  status                     String    @default("pending") // "pending" | "approved" | "rejected"
+  verificationToken          String?   @unique
+  verificationTokenExpiresAt DateTime?
 }
 
 // The top-level tenant boundary. All data (connections, sources, entities,
@@ -22,11 +34,22 @@ model Workspace {
   id        String   @id @default(uuid())
   name      String
   createdAt DateTime @default(now())
+  // Explicit override for which daily Signal the Dashboard's revenue/KPI
+  // figures are computed from — DataService.getFinancialSummary/
+  // getRevenueHistory fall back to a name-based heuristic when this is unset.
+  // Cleared automatically (never left dangling) if that signal is deleted.
+  revenueSignalId String?
+  revenueSignal   Signal?  @relation("WorkspaceRevenueSignal", fields: [revenueSignalId], references: [id], onDelete: SetNull)
+  // A small pre-cropped/resized logo the owner uploaded for this workspace,
+  // stored as a data URL ("data:image/png;base64,...") so it round-trips
+  // straight into an <img src> with no separate binary-serving endpoint —
+  // kept small by the frontend cropper (fixed output size) before it's ever sent.
+  logoDataUrl String?
 
   members       WorkspaceMember[]
   connections   DatabaseConnection[]
   entities      Entity[]
-  signals       Signal[]
+  signals       Signal[]            @relation("WorkspaceSignals")
   dataSources   DataSource[]
   uploadedFiles UploadedFile[]
   savedViews    SavedView[]
@@ -60,6 +83,19 @@ model DatabaseConnection {
   encryptedPassword      String
   encryptOption          Boolean  @default(true)
   trustServerCertificate Boolean  @default(false)
+  // "direct" (default): the backend opens this connection itself — only works
+  // if the backend can reach `host` (e.g. it's on the same network/VPN).
+  // "agent": a locally-run agent process (on the same network as `host`)
+  // polls for queued jobs and submits results back, so the backend never
+  // needs network access to `host` at all.
+  executionMode String  @default("direct")
+  // Bearer credential a matching agent presents on its polling/result
+  // endpoints — generated when executionMode first becomes "agent", never
+  // returned by the normal list/get endpoints (only right after it's
+  // (re)generated), and unrelated to encryptedPassword (the agent never
+  // learns the SQL Server credentials from the platform; it's configured
+  // with its own local copy).
+  agentToken             String?
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
@@ -142,11 +178,16 @@ model Signal {
   createdAt        DateTime @default(now())
 
   workspaceId String
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation("WorkspaceSignals", fields: [workspaceId], references: [id], onDelete: Cascade)
 
   dailyValues         DailyValue[]
   highFrequencyValues HighFrequencyValue[]
   staticValues        StaticValue[]
+
+  // Workspaces currently using this signal as their Dashboard's explicit
+  // revenue source (see Workspace.revenueSignal) — at most one in practice,
+  // but modeled as the required array side of the relation.
+  revenueForWorkspaces Workspace[] @relation("WorkspaceRevenueSignal")
 
   @@unique([workspaceId, name])
 }
@@ -183,7 +224,7 @@ model DataSource {
   lastRunStatus    String? // "success" | "failed" | "running"
   lastRunMessage   String?
   lastRunMode      String? // "full" | "incremental"
-  runStage         String? // "connecting" | "fetching" | "mapping" | "writing" | null when idle
+  runStage         String? // "connecting" | "fetching" | "mapping" | "writing" | "queued" (awaiting an agent) | null when idle
   runStartedAt     DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt

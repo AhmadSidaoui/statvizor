@@ -20,6 +20,13 @@ export function encryptSecret(plainText: string): string {
   return `${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
 }
 
+// Bearer token for agent authentication — unrelated to encryptSecret/decryptSecret
+// above (which protect SQL credentials at rest); this is a plain random secret
+// handed to whichever agent process should be allowed to poll for jobs.
+export function generateToken(): string {
+  return randomBytes(24).toString('hex');
+}
+
 export function decryptSecret(payload: string): string {
   const [ivHex, authTagHex, dataHex] = payload.split(':');
   if (!ivHex || !authTagHex || !dataHex) {

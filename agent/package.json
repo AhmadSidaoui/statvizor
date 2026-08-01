@@ -1,0 +1,14 @@
+{
+  "name": "cafemanager-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local agent that runs SQL queries for agent-managed CafeManager connections and reports results back, so the backend never needs network access to the database itself.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "mssql": "^11.0.1"
+  }
+}

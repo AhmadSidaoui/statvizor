@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError, TestResult } from '../api/client';
+import { api, ApiError, Connection, TestResult } from '../api/client';
 import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useToast } from '../components/ToastContext';
 import { ConnectionFormModal } from '../components/ConnectionFormModal';
 import './ConnectionsPage.css';
+import '../components/ConnectionFormModal.css';
 
 type TestState = { status: 'idle' } | { status: 'loading' } | { status: 'done'; result: TestResult };
 
@@ -14,7 +15,11 @@ export function ConnectionsPage() {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
+  const [editingConnection, setEditingConnection] = useState<Connection | null>(null);
   const [testStates, setTestStates] = useState<Record<string, TestState>>({});
+  const [revealedToken, setRevealedToken] = useState<{ name: string; host: string; token: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [regenerating, setRegenerating] = useState<string | null>(null);
 
   const {
     data: connections = [],
@@ -47,6 +52,26 @@ export function ConnectionsPage() {
     }
   }
 
+  async function handleRegenerateToken(id: string, name: string, host: string) {
+    setRegenerating(id);
+    try {
+      const { agentToken } = await api.regenerateAgentToken(workspaceId, id);
+      setRevealedToken({ name, host, token: agentToken });
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Could not regenerate token', 'error');
+    } finally {
+      setRegenerating(null);
+    }
+  }
+
+  function handleCopyToken() {
+    if (!revealedToken) return;
+    navigator.clipboard.writeText(revealedToken.token).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  }
+
   async function handleDelete(id: string, name: string) {
     if (!confirm('Delete this connection?')) return;
     await api.deleteConnection(workspaceId, id);
@@ -54,10 +79,12 @@ export function ConnectionsPage() {
     showToast(`Deleted connection "${name}".`, 'success');
   }
 
-  function handleCreated() {
+  function handleSaved() {
+    const wasEditing = Boolean(editingConnection);
     setShowModal(false);
+    setEditingConnection(null);
     invalidateConnections();
-    showToast('Connection created.', 'success');
+    showToast(wasEditing ? 'Connection updated.' : 'Connection created.', 'success');
   }
 
   if (!currentWorkspace) {
@@ -98,6 +125,7 @@ export function ConnectionsPage() {
                 <th>Host</th>
                 <th>Database</th>
                 <th>Username</th>
+                <th>Run mode</th>
                 <th>Status</th>
                 <th></th>
               </tr>
@@ -113,6 +141,11 @@ export function ConnectionsPage() {
                     </td>
                     <td>{conn.database}</td>
                     <td>{conn.username}</td>
+                    <td>
+                      <span className={`badge ${conn.executionMode === 'agent' ? 'badge-neutral' : 'badge-success'}`}>
+                        {conn.executionMode === 'agent' ? 'Agent' : 'Direct'}
+                      </span>
+                    </td>
                     <td>
                       {testState.status === 'idle' && <span className="badge badge-neutral">Not tested</span>}
                       {testState.status === 'loading' && (
@@ -137,9 +170,23 @@ export function ConnectionsPage() {
                       >
                         Test
                       </button>
-                      <button className="btn btn-danger" onClick={() => handleDelete(conn.id, conn.name)}>
-                        Delete
+                      {conn.executionMode === 'agent' && (
+                        <button
+                          className="btn btn-secondary"
+                          onClick={() => handleRegenerateToken(conn.id, conn.name, conn.host)}
+                          disabled={regenerating === conn.id}
+                        >
+                          {regenerating === conn.id ? 'Generating…' : 'Regenerate token'}
+                        </button>
+                      )}
+                      <button className="btn btn-secondary" onClick={() => setEditingConnection(conn)}>
+                        Edit
                       </button>
+                      {currentWorkspace?.role === 'owner' && (
+                        <button className="btn btn-danger" onClick={() => handleDelete(conn.id, conn.name)}>
+                          Delete
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -149,8 +196,47 @@ export function ConnectionsPage() {
         )}
       </div>
 
-      {showModal && (
-        <ConnectionFormModal workspaceId={workspaceId} onClose={() => setShowModal(false)} onCreated={handleCreated} />
+      {(showModal || editingConnection) && (
+        <ConnectionFormModal
+          workspaceId={workspaceId}
+          existingConnection={editingConnection ?? undefined}
+          onClose={() => {
+            setShowModal(false);
+            setEditingConnection(null);
+          }}
+          onSaved={handleSaved}
+        />
+      )}
+
+      {revealedToken && (
+        <div className="modal-backdrop" onClick={() => setRevealedToken(null)}>
+          <div className="modal card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>New agent token for "{revealedToken.name}"</h2>
+              <button className="modal-close" onClick={() => setRevealedToken(null)} aria-label="Close">
+                ✕
+              </button>
+            </div>
+            <p style={{ fontSize: 13.5, color: 'var(--color-text-muted)', marginTop: 0 }}>
+              The previous token stops working the moment you copy this one in. Update the agent's config on the
+              machine with network access to <strong>{revealedToken.host}</strong> — it won't be shown again.
+            </p>
+            <div className="agent-token-box">
+              <code>{revealedToken.token}</code>
+              <button type="button" className="btn btn-secondary" onClick={handleCopyToken}>
+                {copied ? 'Copied ✓' : 'Copy'}
+              </button>
+            </div>
+            <div className="modal-actions">
+              <div />
+              <div className="modal-actions-right">
+                <button type="button" className="btn btn-primary" onClick={() => setRevealedToken(null)}>
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

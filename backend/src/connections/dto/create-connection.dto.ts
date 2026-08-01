@@ -1,4 +1,4 @@
-import { IsBoolean, IsInt, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateConnectionDto {
@@ -35,4 +35,10 @@ export class CreateConnectionDto {
   @IsOptional()
   @IsBoolean()
   trustServerCertificate?: boolean = false;
+
+  // "direct" (backend connects itself) or "agent" (a local agent runs
+  // queries and reports results back) — see schema.prisma for the full story.
+  @IsOptional()
+  @IsIn(['direct', 'agent'])
+  executionMode?: 'direct' | 'agent' = 'direct';
 }

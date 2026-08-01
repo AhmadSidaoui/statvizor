@@ -1,3 +1,23 @@
+.dashboard-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dashboard-signal-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dashboard-signal-picker-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
 .dashboard-scope-bar {
   display: flex;
   align-items: center;

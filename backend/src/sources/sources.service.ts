@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkspacesService } from '../workspaces/workspaces.service';
@@ -17,7 +17,7 @@ const STALE_RUN_MS = 10 * 60 * 1000;
 const INCREMENTAL_BUFFER_MS = 2 * 24 * 60 * 60 * 1000;
 
 type RunMode = 'full' | 'incremental';
-type RunStage = 'connecting' | 'fetching' | 'mapping' | 'writing';
+type RunStage = 'connecting' | 'fetching' | 'mapping' | 'writing' | 'queued';
 
 @Injectable()
 export class SourcesService {
@@ -186,6 +186,9 @@ export class SourcesService {
 
   async remove(userId: string, workspaceId: string, sourceId: string) {
     await this.findOwnedSource(userId, workspaceId, sourceId);
+    // Deleting is owner-only — a restricted "member" can create/edit/run
+    // sources but not remove them.
+    await this.workspacesService.assertOwner(userId, workspaceId);
     await this.prisma.dataSource.delete({ where: { id: sourceId } });
     return { deleted: true };
   }
@@ -247,19 +250,36 @@ export class SourcesService {
 
     const effectiveMode: RunMode = source.aggregationLevel === 'static' ? 'full' : mode;
 
+    // An sql-type source whose connection is agent-managed never has its
+    // query run by this backend process at all — it's queued instead, and a
+    // matching agent (polling getNextAgentJob) picks it up and reports back
+    // via submitAgentResult, which finishes the run through the exact same
+    // finishRun/failRun path a direct connection uses.
+    let isAgentManaged = false;
+    if (source.type === 'sql' && source.connectionId) {
+      const connection = await this.connectionsService.findOwned(userId, workspaceId, source.connectionId);
+      isAgentManaged = connection.executionMode === 'agent';
+    }
+
     await this.prisma.dataSource.update({
       where: { id: source.id },
       data: {
         lastRunStatus: 'running',
-        runStage: 'connecting',
+        runStage: isAgentManaged ? 'queued' : 'connecting',
         runStartedAt: new Date(),
-        lastRunMessage: null,
+        lastRunMessage: isAgentManaged ? 'Waiting for the agent to pick this up' : null,
+        // Persisted immediately (not just on completion) for the agent path,
+        // since submitAgentResult resumes this run in a later, unrelated
+        // request that has no other way to know which mode was requested.
+        ...(isAgentManaged && { lastRunMode: effectiveMode }),
       },
     });
 
-    this.executeRun(userId, workspaceId, source, effectiveMode).catch(() => undefined);
+    if (!isAgentManaged) {
+      this.executeRun(userId, workspaceId, source, effectiveMode).catch(() => undefined);
+    }
 
-    return { started: true as const };
+    return { started: true as const, queued: isAgentManaged };
   }
 
   private async executeRun(
@@ -277,36 +297,91 @@ export class SourcesService {
         rows = await this.fetchFileRows(userId, workspaceId, source);
       }
 
-      await this.setStage(source.id, 'mapping');
-      const since =
-        mode === 'incremental' && source.lastRunAt
-          ? new Date(source.lastRunAt.getTime() - INCREMENTAL_BUFFER_MS)
-          : null;
-      const firstRunFallback = mode === 'incremental' && !source.lastRunAt;
-
-      const result = await this.ingestRows(workspaceId, source, rows, since, () => this.setStage(source.id, 'writing'));
-
-      await this.prisma.dataSource.update({
-        where: { id: source.id },
-        data: {
-          lastRunAt: new Date(),
-          lastRunStatus: 'success',
-          lastRunMessage: firstRunFallback ? `First run — imported full history. ${result.message}` : result.message,
-          lastRunMode: mode,
-          runStage: null,
-        },
-      });
+      await this.finishRun(workspaceId, source, mode, rows);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unknown error';
-      // Deliberately leave runStage as whatever it was when the error hit —
-      // the Workflows pipeline graph uses it to show which stage failed.
-      // It's overwritten fresh the next time this source runs (run() always
-      // sets it back to 'connecting' at the start), so nothing goes stale.
-      await this.prisma.dataSource.update({
-        where: { id: source.id },
-        data: { lastRunAt: new Date(), lastRunStatus: 'failed', lastRunMessage: message, lastRunMode: mode },
-      });
+      await this.failRun(source.id, mode, err);
     }
+  }
+
+  private async finishRun(
+    workspaceId: string,
+    source: Parameters<SourcesService['ingestRows']>[1] & { id: string; lastRunAt: Date | null },
+    mode: RunMode,
+    rows: Record<string, unknown>[],
+  ) {
+    await this.setStage(source.id, 'mapping');
+    const since =
+      mode === 'incremental' && source.lastRunAt ? new Date(source.lastRunAt.getTime() - INCREMENTAL_BUFFER_MS) : null;
+    const firstRunFallback = mode === 'incremental' && !source.lastRunAt;
+
+    const result = await this.ingestRows(workspaceId, source, rows, since, () => this.setStage(source.id, 'writing'));
+
+    await this.prisma.dataSource.update({
+      where: { id: source.id },
+      data: {
+        lastRunAt: new Date(),
+        lastRunStatus: 'success',
+        lastRunMessage: firstRunFallback ? `First run — imported full history. ${result.message}` : result.message,
+        lastRunMode: mode,
+        runStage: null,
+      },
+    });
+  }
+
+  private async failRun(sourceId: string, mode: RunMode, err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    // Deliberately leave runStage as whatever it was when the error hit —
+    // the Workflows pipeline graph uses it to show which stage failed.
+    // It's overwritten fresh the next time this source runs (run() always
+    // sets it back to 'connecting'/'queued' at the start), so nothing goes stale.
+    await this.prisma.dataSource.update({
+      where: { id: sourceId },
+      data: { lastRunAt: new Date(), lastRunStatus: 'failed', lastRunMessage: message, lastRunMode: mode },
+    });
+  }
+
+  // --- Agent-facing (bearer-token authenticated, no user session) ---
+
+  // Finds the oldest source still waiting on this agent's connection, if any.
+  // Deliberately returns the query text but never SQL Server credentials —
+  // the agent is configured with its own local copy of those, so a leaked
+  // agent token can trigger/read query results but never learn the DB password.
+  async getNextAgentJob(token: string) {
+    const connection = await this.connectionsService.findByAgentToken(token);
+    const source = await this.prisma.dataSource.findFirst({
+      where: { connectionId: connection.id, type: 'sql', runStage: 'queued' },
+      orderBy: { runStartedAt: 'asc' },
+    });
+    if (!source) return { job: null };
+    return { job: { sourceId: source.id, name: source.name, query: source.query } };
+  }
+
+  async submitAgentResult(
+    token: string,
+    sourceId: string,
+    payload: { rows?: Record<string, unknown>[]; error?: string },
+  ) {
+    const connection = await this.connectionsService.findByAgentToken(token);
+    const source = await this.prisma.dataSource.findUnique({ where: { id: sourceId } });
+    if (!source || source.connectionId !== connection.id) {
+      throw new UnauthorizedException('This source does not belong to the connection for this agent token');
+    }
+    if (source.runStage !== 'queued') {
+      throw new BadRequestException('This source is not currently awaiting an agent result');
+    }
+
+    const mode: RunMode = (source.lastRunMode as RunMode | null) ?? 'full';
+    if (payload.error !== undefined) {
+      await this.failRun(source.id, mode, new Error(payload.error));
+      return { received: true as const };
+    }
+
+    try {
+      await this.finishRun(source.workspaceId, source, mode, payload.rows ?? []);
+    } catch (err) {
+      await this.failRun(source.id, mode, err);
+    }
+    return { received: true as const };
   }
 
   private async fetchSqlRows(

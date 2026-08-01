@@ -11,6 +11,7 @@ import { FilesModule } from './files/files.module';
 import { SavedViewsModule } from './saved-views/saved-views.module';
 import { UnitsModule } from './units/units.module';
 import { HierarchiesModule } from './hierarchies/hierarchies.module';
+import { AdminModule } from './admin/admin.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { HierarchiesModule } from './hierarchies/hierarchies.module';
     SavedViewsModule,
     UnitsModule,
     HierarchiesModule,
+    AdminModule,
   ],
 })
 export class AppModule {}

@@ -6,6 +6,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useSavedViews } from '../savedViews/SavedViewsContext';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { CommandPalette } from './CommandPalette';
+import { LogoMark, Wordmark } from './Logo';
 import './Layout.css';
 
 const BASE_NAV_ITEMS = [
@@ -60,14 +61,18 @@ export function Layout() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
-  // Settings only has meaningful (admin-only) content, so only surface it for owners.
-  const NAV_ITEMS =
-    currentWorkspace?.role === 'owner'
-      ? [...BASE_NAV_ITEMS, { to: '/settings', label: 'Settings', icon: '🛠️', enabled: true }]
-      : BASE_NAV_ITEMS;
+  // Settings only has meaningful (owner-only) content, so only surface it for
+  // workspace owners. Users is platform-level admin territory — it's gated on
+  // the account's own isAdmin flag, not the current workspace's role, and
+  // must not even render for anyone else.
+  const NAV_ITEMS = [
+    ...BASE_NAV_ITEMS,
+    ...(currentWorkspace?.role === 'owner' ? [{ to: '/settings', label: 'Settings', icon: '🛠️', enabled: true }] : []),
+    ...(user?.isAdmin ? [{ to: '/users', label: 'Users', icon: '👥', enabled: true }] : []),
+  ];
   const activeLabel =
     NAV_ITEMS.find((item) => item.to === location.pathname)?.label ??
-    (location.pathname.startsWith('/data/') ? 'Data' : 'DataPlatform');
+    (location.pathname.startsWith('/data/') ? 'Data' : 'StatVizor');
 
   const primaryTabs = NAV_ITEMS.filter((item) => MOBILE_PRIMARY_TABS.includes(item.to));
   const moreTabs = NAV_ITEMS.filter((item) => !MOBILE_PRIMARY_TABS.includes(item.to));
@@ -77,8 +82,20 @@ export function Layout() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <span className="sidebar-brand-mark">DP</span>
-          <span className="sidebar-brand-name">DataPlatform</span>
+          {currentWorkspace?.logoDataUrl ? (
+            <span className="sidebar-brand-logo-wrap">
+              <img src={currentWorkspace.logoDataUrl} alt={currentWorkspace.name} className="sidebar-brand-logo-img" />
+            </span>
+          ) : (
+            <>
+              <span className="sidebar-brand-mark">
+                <LogoMark />
+              </span>
+              <span className="sidebar-brand-name">
+                <Wordmark />
+              </span>
+            </>
+          )}
         </div>
         <WorkspaceSwitcher />
         <nav className="sidebar-nav">

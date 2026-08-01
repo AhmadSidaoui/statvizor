@@ -31,6 +31,13 @@ function useElapsedSeconds(startedAt: string | null) {
 
 function RunProgress({ source }: { source: DataSource }) {
   const elapsed = useElapsedSeconds(source.runStartedAt);
+  if (source.runStage === 'queued') {
+    return (
+      <span className="badge badge-neutral" title={`Waiting for ${elapsed}s`}>
+        <span className="status-dot pulsing" /> Waiting for agent…
+      </span>
+    );
+  }
   const activeIndex = STAGES.findIndex((s) => s.key === source.runStage);
   return (
     <div className="run-stepper" title={`Running for ${elapsed}s`}>
@@ -287,9 +294,11 @@ export function SourcesPage() {
                     <button className="btn btn-secondary" onClick={() => setEditingSource(source)}>
                       Edit
                     </button>
-                    <button className="btn btn-danger" onClick={() => handleDelete(source.id, source.name)}>
-                      Delete
-                    </button>
+                    {currentWorkspace?.role === 'owner' && (
+                      <button className="btn btn-danger" onClick={() => handleDelete(source.id, source.name)}>
+                        Delete
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

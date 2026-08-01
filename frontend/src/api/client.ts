@@ -1,8 +1,24 @@
-const API_BASE = 'http://localhost:3000';
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000';
 
 export interface AuthResponse {
   accessToken: string;
-  user: { id: string; email: string };
+  user: { id: string; email: string; isAdmin: boolean };
+}
+
+// register() no longer logs the caller in — the account needs email
+// verification and admin approval first, so there's nothing to persist yet.
+export interface RegisterResponse {
+  message: string;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  isAdmin: boolean;
+  emailVerified: boolean;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  workspaces: { workspaceId: string; workspaceName: string; role: 'owner' | 'member' }[];
 }
 
 export interface Workspace {
@@ -10,6 +26,10 @@ export interface Workspace {
   name: string;
   createdAt: string;
   role: 'owner' | 'member';
+  logoDataUrl?: string | null;
+  // Explicit override for which daily Signal the Dashboard's revenue figures
+  // come from — null means it's still auto-detected (see FinancialSummary.revenueSignalName).
+  revenueSignalId: string | null;
 }
 
 export interface Connection {
@@ -21,6 +41,7 @@ export interface Connection {
   username: string;
   encryptOption: boolean;
   trustServerCertificate: boolean;
+  executionMode: 'direct' | 'agent';
   createdAt: string;
   updatedAt: string;
 }
@@ -34,6 +55,13 @@ export interface ConnectionInput {
   password: string;
   encrypt: boolean;
   trustServerCertificate: boolean;
+  executionMode?: 'direct' | 'agent';
+}
+
+// Only present in the response right after a token is generated
+// (create, or an update/regenerate that (re)issues one) — never on a plain fetch.
+export interface ConnectionWithToken extends Connection {
+  agentToken?: string;
 }
 
 export interface TestResult {
@@ -227,7 +255,7 @@ export interface DataSource {
   lastRunStatus: 'success' | 'failed' | 'running' | null;
   lastRunMessage: string | null;
   lastRunMode: 'full' | 'incremental' | null;
-  runStage: 'connecting' | 'fetching' | 'mapping' | 'writing' | null;
+  runStage: 'connecting' | 'fetching' | 'mapping' | 'writing' | 'queued' | null;
   runStartedAt: string | null;
   scheduleFrequency: 'daily' | 'weekly' | 'monthly' | null;
   scheduleHour: number | null;
@@ -399,10 +427,30 @@ async function uploadRequest<T>(path: string, formData: FormData): Promise<T> {
 
 export const api = {
   register: (email: string, password: string) =>
-    request<AuthResponse>('/auth/register', { method: 'POST', body: JSON.stringify({ email, password }) }),
+    request<RegisterResponse>('/auth/register', { method: 'POST', body: JSON.stringify({ email, password }) }),
+
+  verifyEmail: (token: string) =>
+    request<{ message: string }>(`/auth/verify-email?token=${encodeURIComponent(token)}`),
 
   login: (email: string, password: string) =>
     request<AuthResponse>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+
+  // Admin — platform-level user management (isAdmin-gated server-side).
+  listAllUsers: () => request<AdminUser[]>('/admin/users'),
+
+  listAllWorkspaces: () => request<{ id: string; name: string }[]>('/admin/workspaces'),
+
+  approveUser: (userId: string) => request<AdminUser>(`/admin/users/${userId}/approve`, { method: 'POST' }),
+
+  rejectUser: (userId: string) => request<AdminUser>(`/admin/users/${userId}/reject`, { method: 'POST' }),
+
+  deleteUser: (userId: string) => request<{ deleted: boolean }>(`/admin/users/${userId}`, { method: 'DELETE' }),
+
+  grantWorkspaceAccess: (userId: string, workspaceId: string) =>
+    request(`/admin/users/${userId}/workspaces`, { method: 'POST', body: JSON.stringify({ workspaceId }) }),
+
+  revokeWorkspaceAccess: (userId: string, workspaceId: string) =>
+    request<{ revoked: boolean }>(`/admin/users/${userId}/workspaces/${workspaceId}`, { method: 'DELETE' }),
 
   // Workspaces — the top-level tenant boundary. Every other resource below is scoped to one.
   listWorkspaces: () => request<Workspace[]>('/workspaces'),
@@ -412,6 +460,19 @@ export const api = {
 
   wipeWorkspaceData: (workspaceId: string) =>
     request<{ wiped: boolean }>(`/workspaces/${workspaceId}/wipe-data`, { method: 'POST' }),
+
+  updateWorkspaceLogo: (workspaceId: string, logoDataUrl: string | null) =>
+    request<Workspace>(`/workspaces/${workspaceId}/logo`, {
+      method: 'PATCH',
+      body: JSON.stringify({ logoDataUrl }),
+    }),
+
+  // signalId: null clears the override, reverting to auto-detect.
+  updateWorkspaceRevenueSignal: (workspaceId: string, signalId: string | null) =>
+    request<Workspace>(`/workspaces/${workspaceId}/revenue-signal`, {
+      method: 'PATCH',
+      body: JSON.stringify({ signalId }),
+    }),
 
   getStats: (workspaceId: string) => request<WorkspaceStats>(`/workspaces/${workspaceId}/stats`),
 
@@ -430,7 +491,19 @@ export const api = {
   listConnections: (workspaceId: string) => request<Connection[]>(`/workspaces/${workspaceId}/connections`),
 
   createConnection: (workspaceId: string, input: ConnectionInput) =>
-    request<Connection>(`/workspaces/${workspaceId}/connections`, { method: 'POST', body: JSON.stringify(input) }),
+    request<ConnectionWithToken>(`/workspaces/${workspaceId}/connections`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  updateConnection: (workspaceId: string, id: string, input: Partial<ConnectionInput>) =>
+    request<ConnectionWithToken>(`/workspaces/${workspaceId}/connections/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+
+  regenerateAgentToken: (workspaceId: string, id: string) =>
+    request<{ agentToken: string }>(`/workspaces/${workspaceId}/connections/${id}/agent-token`, { method: 'POST' }),
 
   deleteConnection: (workspaceId: string, id: string) =>
     request<{ deleted: boolean }>(`/workspaces/${workspaceId}/connections/${id}`, { method: 'DELETE' }),

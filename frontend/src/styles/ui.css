@@ -1,3 +1,15 @@
+/* Wordmark used everywhere the brand appears (sidebar, login card) — "Stat"
+   inherits whatever color its container already sets (white in the sidebar,
+   theme text color on the login card), so only the accent half needs a rule. */
+.brand-wordmark {
+  font-weight: 700;
+  letter-spacing: 0.1px;
+}
+
+.brand-wordmark .brand-accent {
+  color: var(--color-accent-2);
+}
+
 .btn {
   border: none;
   border-radius: var(--radius-sm);
@@ -261,14 +273,30 @@
   margin: 0;
 }
 
-.connections-card {
-  overflow: hidden;
-}
-
 .connections-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13.5px;
+}
+
+/* Rounding these corners directly (instead of `overflow: hidden` on
+   .connections-card) matches the card's rounded look without clipping
+   position:absolute popovers anchored inside the table — like
+   .run-split-menu — which need to render past the card's own bounds. */
+.connections-table th:first-child {
+  border-top-left-radius: var(--radius);
+}
+
+.connections-table th:last-child {
+  border-top-right-radius: var(--radius);
+}
+
+.connections-table tbody tr:last-child td:first-child {
+  border-bottom-left-radius: var(--radius);
+}
+
+.connections-table tbody tr:last-child td:last-child {
+  border-bottom-right-radius: var(--radius);
 }
 
 .connections-table th {

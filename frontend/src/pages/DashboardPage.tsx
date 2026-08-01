@@ -17,7 +17,7 @@ import './DashboardPage.css';
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-type ScopeType = 'year' | 'month' | 'week';
+type ScopeType = 'year' | 'month' | 'week' | 'day';
 type DashboardTab = 'overview' | 'sales' | 'costs';
 
 function useCountUp(target: number, durationMs = 700) {
@@ -241,6 +241,7 @@ function computeScopeRange(
   year: number,
   month: number,
   week: number,
+  day: number,
   now: Date,
 ): { from: Date; to: Date; label: string } {
   let from: Date;
@@ -255,11 +256,15 @@ function computeScopeRange(
     const monthEnd = new Date(Date.UTC(year, month + 1, 0));
     to = new Date(Date.UTC(year, month, monthEnd.getUTCDate(), 23, 59, 59, 999));
     label = monthLabel(year, month);
-  } else {
+  } else if (scopeType === 'week') {
     const range = weekRange(year, month, week);
     from = range.from;
     to = range.to;
     label = `Week ${week} of ${monthLabel(year, month)}`;
+  } else {
+    from = new Date(Date.UTC(year, month, day));
+    to = new Date(Date.UTC(year, month, day, 23, 59, 59, 999));
+    label = from.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   }
   // Never query a window that hasn't happened yet.
   if (from > now) from = now;
@@ -273,11 +278,20 @@ function addMonths(year: number, month: number, delta: number): { year: number; 
   return { year: Math.floor(total / 12), month: ((total % 12) + 12) % 12 };
 }
 
+// Relies on Date.UTC's own overflow/underflow (day 0 -> last day of the
+// previous month, day 32 -> a day into the next) instead of hand-rolled
+// month-boundary branching, so it rolls correctly with no special-casing.
+function addDays(year: number, month: number, day: number, delta: number): { year: number; month: number; day: number } {
+  const d = new Date(Date.UTC(year, month, day + delta));
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth(), day: d.getUTCDate() };
+}
+
 interface ScopeSelection {
   type: ScopeType;
   year: number;
   month: number;
   week: number;
+  day: number;
 }
 
 // The scope selections a user is most likely to click next — one step back
@@ -286,46 +300,55 @@ interface ScopeSelection {
 // stepping through periods (e.g. July -> June) feels instant instead of
 // re-triggering the full round trip every time.
 function neighborScopes(current: ScopeSelection): ScopeSelection[] {
-  const { type, year, month, week } = current;
+  const { type, year, month, week, day } = current;
   if (type === 'year') {
     return [
-      { type, year: year - 1, month, week },
-      { type, year: year + 1, month, week },
+      { type, year: year - 1, month, week, day },
+      { type, year: year + 1, month, week, day },
     ];
   }
   if (type === 'month') {
     const prev = addMonths(year, month, -1);
     const next = addMonths(year, month, 1);
     return [
-      { type, year: prev.year, month: prev.month, week },
-      { type, year: next.year, month: next.month, week },
+      { type, year: prev.year, month: prev.month, week, day },
+      { type, year: next.year, month: next.month, week, day },
+    ];
+  }
+  if (type === 'day') {
+    const prev = addDays(year, month, day, -1);
+    const next = addDays(year, month, day, 1);
+    return [
+      { type, year: prev.year, month: prev.month, week, day: prev.day },
+      { type, year: next.year, month: next.month, week, day: next.day },
     ];
   }
   const prevWeek =
     week > 1
-      ? { type, year, month, week: week - 1 }
+      ? { type, year, month, week: week - 1, day }
       : (() => {
           const p = addMonths(year, month, -1);
-          return { type, year: p.year, month: p.month, week: 4 };
+          return { type, year: p.year, month: p.month, week: 4, day };
         })();
   const nextWeek =
     week < 4
-      ? { type, year, month, week: week + 1 }
+      ? { type, year, month, week: week + 1, day }
       : (() => {
           const n = addMonths(year, month, 1);
-          return { type, year: n.year, month: n.month, week: 1 };
+          return { type, year: n.year, month: n.month, week: 1, day };
         })();
   return [prevWeek, nextWeek];
 }
 
 export function DashboardPage() {
-  const { currentWorkspace } = useWorkspace();
+  const { currentWorkspace, refresh: refreshWorkspaces } = useWorkspace();
   const workspaceId = currentWorkspace?.id ?? '';
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [displayUnit, setDisplayUnit] = useState<string | null>(null);
   const [activeProductsOpen, setActiveProductsOpen] = useState(false);
   const [tab, setTab] = useState<DashboardTab>('overview');
+  const [savingRevenueSignal, setSavingRevenueSignal] = useState(false);
 
   const now = new Date();
   const currentYear = now.getUTCFullYear();
@@ -335,12 +358,22 @@ export function DashboardPage() {
   const [scopeYear, setScopeYear] = useState(currentYear);
   const [scopeMonth, setScopeMonth] = useState(currentMonth);
   const [scopeWeek, setScopeWeek] = useState(1);
+  const [scopeDay, setScopeDay] = useState(now.getUTCDate());
 
   useEffect(() => {
     setDisplayUnit(null);
     setActiveProductsOpen(false);
     setTab('overview');
   }, [workspaceId]);
+
+  // Switching to a shorter month (e.g. from the 31st to February) would
+  // otherwise leave scopeDay pointing past that month's end — Date.UTC
+  // silently overflows into the next month rather than clamping, so this
+  // catches it explicitly.
+  useEffect(() => {
+    const daysInSelectedMonth = new Date(Date.UTC(scopeYear, scopeMonth + 1, 0)).getUTCDate();
+    if (scopeDay > daysInSelectedMonth) setScopeDay(daysInSelectedMonth);
+  }, [scopeYear, scopeMonth, scopeDay]);
 
   const yearOptions = useMemo(() => Array.from({ length: 5 }, (_, i) => currentYear - i), [currentYear]);
 
@@ -361,11 +394,36 @@ export function DashboardPage() {
 
   useSourceRunToasts(sources, workspaceId);
 
+  // Candidates for the "sales signal" picker — only daily signals can back
+  // the Dashboard's revenue figures (DataService.getFinancialSummary reads
+  // from DailyValue). Shares its cache with the Signals page's own query.
+  const { data: signals = [] } = useQuery({
+    queryKey: ['signals', workspaceId],
+    queryFn: () => api.listSignals(workspaceId),
+    enabled: !!workspaceId,
+  });
+  const dailySignals = useMemo(() => signals.filter((s) => s.aggregationLevel === 'daily'), [signals]);
+
+  async function handleRevenueSignalChange(signalId: string) {
+    setSavingRevenueSignal(true);
+    try {
+      await api.updateWorkspaceRevenueSignal(workspaceId, signalId || null);
+      await refreshWorkspaces();
+      queryClient.invalidateQueries({ queryKey: ['financial-summary', workspaceId] });
+      queryClient.invalidateQueries({ queryKey: ['revenue-history', workspaceId] });
+      showToast('Sales signal updated.', 'success');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Could not update the sales signal', 'error');
+    } finally {
+      setSavingRevenueSignal(false);
+    }
+  }
+
   const { from, to, label: scopeLabel } = useMemo(
-    () => computeScopeRange(scopeType, scopeYear, scopeMonth, scopeWeek, now),
+    () => computeScopeRange(scopeType, scopeYear, scopeMonth, scopeWeek, scopeDay, now),
     // `now` deliberately excluded — only the picked scope should retrigger this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scopeType, scopeYear, scopeMonth, scopeWeek],
+    [scopeType, scopeYear, scopeMonth, scopeWeek, scopeDay],
   );
 
   const fromKey = from.toISOString().slice(0, 10);
@@ -391,9 +449,9 @@ export function DashboardPage() {
   // cache instantly instead of waiting on a fresh round trip.
   useEffect(() => {
     if (!workspaceId) return;
-    const neighbors = neighborScopes({ type: scopeType, year: scopeYear, month: scopeMonth, week: scopeWeek });
+    const neighbors = neighborScopes({ type: scopeType, year: scopeYear, month: scopeMonth, week: scopeWeek, day: scopeDay });
     for (const n of neighbors) {
-      const range = computeScopeRange(n.type, n.year, n.month, n.week, new Date());
+      const range = computeScopeRange(n.type, n.year, n.month, n.week, n.day, new Date());
       if (range.from >= range.to) continue; // entirely in the future, nothing to prefetch
       const fk = range.from.toISOString().slice(0, 10);
       const tk = range.to.toISOString().slice(0, 10);
@@ -402,7 +460,7 @@ export function DashboardPage() {
         queryFn: () => api.getFinancialSummary(workspaceId, fk, tk, displayUnit ?? undefined),
       });
     }
-  }, [workspaceId, scopeType, scopeYear, scopeMonth, scopeWeek, displayUnit, queryClient]);
+  }, [workspaceId, scopeType, scopeYear, scopeMonth, scopeWeek, scopeDay, displayUnit, queryClient]);
 
   const maxWeekday = useMemo(
     () => Math.max(1, ...(summary?.salesByWeekday.map((d) => d.value) ?? [1])),
@@ -437,19 +495,41 @@ export function DashboardPage() {
           <h1 className="page-title">Dashboard</h1>
           <p className="page-subtitle">Financial overview of {currentWorkspace.name} — {scopeLabel}.</p>
         </div>
-        {summary?.available && summary.availableCurrencies.length > 1 && (
-          <div className="currency-toggle">
-            {summary.availableCurrencies.map((code) => (
-              <button
-                key={code}
-                className={`currency-toggle-btn${(displayUnit ?? summary.currency) === code ? ' active' : ''}`}
-                onClick={() => setDisplayUnit(code)}
+        <div className="dashboard-header-controls">
+          {dailySignals.length > 0 && (
+            <label className="dashboard-signal-picker">
+              <span className="dashboard-signal-picker-label">Sales signal</span>
+              <select
+                className="data-select"
+                value={currentWorkspace.revenueSignalId ?? ''}
+                disabled={savingRevenueSignal}
+                onChange={(e) => handleRevenueSignalChange(e.target.value)}
               >
-                {code}
-              </button>
-            ))}
-          </div>
-        )}
+                <option value="">
+                  Auto{summary?.revenueSignalName ? ` — ${summary.revenueSignalName}` : ''}
+                </option>
+                {dailySignals.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {summary?.available && summary.availableCurrencies.length > 1 && (
+            <div className="currency-toggle">
+              {summary.availableCurrencies.map((code) => (
+                <button
+                  key={code}
+                  className={`currency-toggle-btn${(displayUnit ?? summary.currency) === code ? ' active' : ''}`}
+                  onClick={() => setDisplayUnit(code)}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="card dashboard-scope-bar">
@@ -475,6 +555,13 @@ export function DashboardPage() {
           >
             Week
           </button>
+          <button
+            type="button"
+            className={`data-preset-btn${scopeType === 'day' ? ' active' : ''}`}
+            onClick={() => setScopeType('day')}
+          >
+            Day
+          </button>
         </div>
 
         <select className="data-select" value={scopeYear} onChange={(e) => setScopeYear(Number(e.target.value))}>
@@ -485,7 +572,7 @@ export function DashboardPage() {
           ))}
         </select>
 
-        {(scopeType === 'month' || scopeType === 'week') && (
+        {(scopeType === 'month' || scopeType === 'week' || scopeType === 'day') && (
           <select className="data-select" value={scopeMonth} onChange={(e) => setScopeMonth(Number(e.target.value))}>
             {MONTH_NAMES.map((m, i) => (
               <option key={m} value={i}>
@@ -500,6 +587,19 @@ export function DashboardPage() {
             {[1, 2, 3, 4].map((w) => (
               <option key={w} value={w}>
                 Week {w}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {scopeType === 'day' && (
+          <select className="data-select" value={scopeDay} onChange={(e) => setScopeDay(Number(e.target.value))}>
+            {Array.from(
+              { length: new Date(Date.UTC(scopeYear, scopeMonth + 1, 0)).getUTCDate() },
+              (_, i) => i + 1,
+            ).map((d) => (
+              <option key={d} value={d}>
+                {d}
               </option>
             ))}
           </select>

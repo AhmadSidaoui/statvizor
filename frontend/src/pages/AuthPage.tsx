@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ApiError } from '../api/client';
+import { LogoMark, Wordmark } from '../components/Logo';
 import './AuthPage.css';
 
 export function AuthPage() {
@@ -10,6 +11,10 @@ export function AuthPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Set on a successful registration — the account still needs email
+  // verification + admin approval, so this replaces the form instead of
+  // navigating anywhere.
+  const [registeredMessage, setRegisteredMessage] = useState<string | null>(null);
   const { login, register, sessionExpired } = useAuth();
   const navigate = useNavigate();
 
@@ -20,10 +25,11 @@ export function AuthPage() {
     try {
       if (mode === 'login') {
         await login(email, password);
+        navigate('/dashboard');
       } else {
-        await register(email, password);
+        const message = await register(email, password);
+        setRegisteredMessage(message);
       }
-      navigate('/dashboard');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong');
     } finally {
@@ -31,12 +37,48 @@ export function AuthPage() {
     }
   }
 
+  function backToSignIn() {
+    setRegisteredMessage(null);
+    setMode('login');
+    setPassword('');
+  }
+
+  if (registeredMessage) {
+    return (
+      <div className="auth-page">
+        <div className="auth-card card">
+          <div className="auth-brand">
+            <span className="sidebar-brand-mark">
+              <LogoMark />
+            </span>
+            <span className="auth-brand-name">
+              <Wordmark />
+            </span>
+          </div>
+          <h1 className="auth-title">Check your email</h1>
+          <p className="auth-subtitle">{registeredMessage}</p>
+          <p className="auth-subtitle">
+            Once you verify your email, an admin will review your request — you'll be able to sign in after
+            it's approved.
+          </p>
+          <button className="btn btn-primary auth-submit" onClick={backToSignIn}>
+            Back to sign in
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="auth-page">
       <div className="auth-card card">
         <div className="auth-brand">
-          <span className="sidebar-brand-mark">DP</span>
-          <span className="auth-brand-name">DataPlatform</span>
+          <span className="sidebar-brand-mark">
+            <LogoMark />
+          </span>
+          <span className="auth-brand-name">
+            <Wordmark />
+          </span>
         </div>
         <h1 className="auth-title">{mode === 'login' ? 'Sign in' : 'Create your account'}</h1>
         <p className="auth-subtitle">

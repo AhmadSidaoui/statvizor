@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { useAuth } from '../auth/AuthContext';
 import { useWorkspace } from '../workspace/WorkspaceContext';
 import { NewWorkspaceModal } from './NewWorkspaceModal';
 import './WorkspaceSwitcher.css';
 
 export function WorkspaceSwitcher() {
+  const { user } = useAuth();
   const { workspaces, currentWorkspace, switchWorkspace } = useWorkspace();
   const [showModal, setShowModal] = useState(false);
 
@@ -28,7 +30,7 @@ export function WorkspaceSwitcher() {
             {w.name}
           </option>
         ))}
-        <option value="__new__">+ New workspace…</option>
+        {user?.isAdmin && <option value="__new__">+ New workspace…</option>}
       </select>
 
       {showModal && <NewWorkspaceModal onClose={() => setShowModal(false)} />}

@@ -1,11 +1,93 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, UploadedFile } from '../api/client';
 import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useToast } from '../components/ToastContext';
 import { formatBytes } from '../utils/format';
+import { ImageCropModal } from '../components/ImageCropModal';
+import { LogoMark } from '../components/Logo';
 import './DataPage.css';
 import './SettingsPage.css';
+
+function WorkspaceLogoSection({ workspaceId, workspaceName }: { workspaceId: string; workspaceName: string }) {
+  const { currentWorkspace, refresh } = useWorkspace();
+  const { showToast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  function handlePick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) setPendingFile(file);
+  }
+
+  async function handleCropSave(dataUrl: string) {
+    setPendingFile(null);
+    setSaving(true);
+    try {
+      await api.updateWorkspaceLogo(workspaceId, dataUrl);
+      await refresh();
+      showToast('Workspace logo updated.', 'success');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Could not save logo', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRemove() {
+    setSaving(true);
+    try {
+      await api.updateWorkspaceLogo(workspaceId, null);
+      await refresh();
+      showToast('Reverted to the default logo.', 'success');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Could not remove logo', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const logoDataUrl = currentWorkspace?.logoDataUrl;
+
+  return (
+    <div className="card">
+      <h2 style={{ fontSize: 16, marginTop: 0 }}>Workspace Logo</h2>
+      <p style={{ fontSize: 13.5, color: 'var(--color-text-muted)', lineHeight: 1.5, marginBottom: 16 }}>
+        Replaces the StatVizor mark and wordmark in the sidebar for {workspaceName}. Upload a wide logo — it spans
+        almost the full sidebar width.
+      </p>
+
+      <div className="workspace-logo-row">
+        <span className="workspace-logo-preview">
+          {logoDataUrl ? <img src={logoDataUrl} alt="Workspace logo" /> : <LogoMark size={22} />}
+        </span>
+        <div className="workspace-logo-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => fileInputRef.current?.click()} disabled={saving}>
+            {logoDataUrl ? 'Change logo' : 'Upload logo'}
+          </button>
+          {logoDataUrl && (
+            <button type="button" className="btn btn-ghost" onClick={handleRemove} disabled={saving}>
+              Remove
+            </button>
+          )}
+        </div>
+        <input ref={fileInputRef} type="file" accept="image/*" onChange={handlePick} style={{ display: 'none' }} />
+      </div>
+
+      {pendingFile && (
+        <ImageCropModal
+          file={pendingFile}
+          onClose={() => setPendingFile(null)}
+          onSave={handleCropSave}
+          viewportWidth={320}
+          viewportHeight={80}
+        />
+      )}
+    </div>
+  );
+}
 
 function StorageSection({ workspaceId }: { workspaceId: string }) {
   const queryClient = useQueryClient();
@@ -220,6 +302,8 @@ export function SettingsPage() {
               Workspace data wiped at {wipedAt.toLocaleTimeString()}. Head to Sources and hit "Run" to repopulate it.
             </div>
           )}
+
+          <WorkspaceLogoSection workspaceId={currentWorkspace.id} workspaceName={currentWorkspace.name} />
 
           <StorageSection workspaceId={currentWorkspace.id} />
 
