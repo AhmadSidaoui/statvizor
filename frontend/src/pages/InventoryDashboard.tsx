@@ -91,6 +91,7 @@ export function InventoryDashboard() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [rowFilter, setRowFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
   const [savingOverride, setSavingOverride] = useState<string | null>(null);
 
   const { data: signals = [] } = useQuery({
@@ -137,8 +138,11 @@ export function InventoryDashboard() {
 
   const items = summary?.items ?? [];
   const visibleItems = useMemo(
-    () => (rowFilter ? items.filter((i) => i.entityName.toLowerCase().includes(rowFilter.toLowerCase())) : items),
-    [items, rowFilter],
+    () =>
+      items
+        .filter((i) => !rowFilter || i.entityName.toLowerCase().includes(rowFilter.toLowerCase()))
+        .filter((i) => !typeFilter || i.entityType === typeFilter),
+    [items, rowFilter, typeFilter],
   );
   const lowStockItems = useMemo(() => items.filter((i) => i.isLow), [items]);
 
@@ -302,12 +306,24 @@ export function InventoryDashboard() {
           <div className="card inventory-table-card">
             <div className="panel-head">
               <h2>Stock Levels</h2>
-              <input
-                className="inventory-filter-input"
-                placeholder="Filter items…"
-                value={rowFilter}
-                onChange={(e) => setRowFilter(e.target.value)}
-              />
+              <div className="inventory-table-filters">
+                {summary.byType.length > 1 && (
+                  <select className="data-select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                    <option value="">All types</option>
+                    {summary.byType.map((t) => (
+                      <option key={t.type} value={t.type}>
+                        {t.type}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <input
+                  className="inventory-filter-input"
+                  placeholder="Filter items…"
+                  value={rowFilter}
+                  onChange={(e) => setRowFilter(e.target.value)}
+                />
+              </div>
             </div>
             {visibleItems.length === 0 ? (
               <div className="empty-state">No items match.</div>

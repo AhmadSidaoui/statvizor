@@ -15,9 +15,13 @@ database.
 - **`index.js`** (Node.js) — use this unless you have a reason not to.
 - **`agent.ps1`** (PowerShell) — functionally identical, for a machine that
   can't run modern Node.js (Node 18+ doesn't support Windows 7/8/8.1). Needs
-  only PowerShell 5.1 and .NET Framework, both of which a Windows 7 SP1
-  machine already has or can get via a single Microsoft update — no Node,
-  no `npm install`, nothing else to maintain. Reads the same `.env` file.
+  only PowerShell 2.0+ and .NET Framework 4.5+, both already on any
+  reasonably-current Windows 7 machine — no Node, no `npm install`, nothing
+  else to install. Reads the same `.env` file.
+
+  On an old, never-patched Windows 7 install, TLS 1.2 connections can fail
+  even with .NET Framework 4.5+ present — see Troubleshooting below.
+
   Run it with `powershell.exe -ExecutionPolicy Bypass -File agent.ps1`, and
   point Task Scheduler's Action at `powershell.exe` with those same arguments
   instead of `node.exe`/`index.js`.
@@ -85,6 +89,21 @@ Any of these work — pick whichever you're already comfortable with.
 - **`401`/`404` from the backend**: the token in `.env` doesn't match a
   live agent-mode connection — regenerate it from the Connections page and
   update `.env`.
+- **(PowerShell version) `The underlying connection was closed: An
+  unexpected error occurred on a send`**: the OS itself can't negotiate a
+  TLS 1.2 cipher suite the backend accepts — common on a Windows 7 machine
+  that's never had Windows Update's 2015 security rollups applied, even with
+  a recent .NET Framework installed (.NET relies on the OS's own TLS
+  component, Schannel, for the actual handshake). Fix: install
+  **KB3042058** from the
+  [Microsoft Update Catalog](https://www.catalog.update.microsoft.com/Search.aspx?q=KB3042058)
+  — search for "Security Update for Windows 7 (KB3042058)" (pick the
+  x86/32-bit or x64 entry matching the machine), download the `.msu`, and
+  install it. Installing a `.msu` requires the Windows Update service
+  (`wuauserv`) to be running — if it's disabled, temporarily set it to
+  Manual and start it (`services.msc`, or `sc config wuauserv start=
+  demand` then `net start wuauserv`), install the update, reboot, and
+  disable the service again afterward if you'd prefer it off.
 - **SQL connection errors**: these show up as the source's "failed" message
   on the platform (the agent reports them back rather than failing silently)
   — check `SQL_HOST`/`SQL_PORT`/credentials in `.env` against what actually

@@ -126,6 +126,70 @@ export class HierarchiesService {
     });
   }
 
+  // Same validation as upsertNode, but for many entities against one parent
+  // in a single call — "add these specific entities" (multi-select) or "add
+  // every entity of this type" (the frontend resolves the type into an id
+  // list first). Builds the hierarchy's current edges once and does each
+  // entity's cycle check in memory, rather than one findMany per entity.
+  async bulkUpsertNodes(userId: string, workspaceId: string, hierarchyId: string, entityIds: string[], parentEntityId: string | null) {
+    await this.getOwnedHierarchy(userId, workspaceId, hierarchyId);
+
+    if (parentEntityId) {
+      const parent = await this.prisma.entity.findUnique({ where: { id: parentEntityId } });
+      if (!parent || parent.workspaceId !== workspaceId) throw new NotFoundException('Parent entity not found');
+    }
+
+    const uniqueIds = Array.from(new Set(entityIds));
+    const entities = await this.prisma.entity.findMany({ where: { id: { in: uniqueIds }, workspaceId } });
+    const entityById = new Map(entities.map((e) => [e.id, e]));
+
+    const nodes = await this.prisma.hierarchyNode.findMany({ where: { hierarchyId } });
+    const childrenByParent = new Map<string, string[]>();
+    for (const n of nodes) {
+      if (!n.parentEntityId) continue;
+      if (!childrenByParent.has(n.parentEntityId)) childrenByParent.set(n.parentEntityId, []);
+      childrenByParent.get(n.parentEntityId)!.push(n.entityId);
+    }
+    function isDescendant(rootId: string, targetId: string): boolean {
+      const queue = [...(childrenByParent.get(rootId) ?? [])];
+      const visited = new Set<string>();
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        if (current === targetId) return true;
+        if (visited.has(current)) continue;
+        visited.add(current);
+        queue.push(...(childrenByParent.get(current) ?? []));
+      }
+      return false;
+    }
+
+    let added = 0;
+    const skipped: { entityId: string; reason: string }[] = [];
+    for (const entityId of uniqueIds) {
+      const entity = entityById.get(entityId);
+      if (!entity) {
+        skipped.push({ entityId, reason: 'Entity not found' });
+        continue;
+      }
+      if (parentEntityId === entityId) {
+        skipped.push({ entityId, reason: 'An entity cannot be its own parent' });
+        continue;
+      }
+      if (parentEntityId && isDescendant(entityId, parentEntityId)) {
+        skipped.push({ entityId, reason: 'Would create a cycle in this hierarchy' });
+        continue;
+      }
+      await this.prisma.hierarchyNode.upsert({
+        where: { hierarchyId_entityId: { hierarchyId, entityId } },
+        create: { hierarchyId, entityId, parentEntityId },
+        update: { parentEntityId },
+      });
+      added++;
+    }
+
+    return { added, skipped };
+  }
+
   // Detach an entity from one hierarchy — its own children *in that
   // hierarchy* are promoted to its former parent (collapsing that level)
   // rather than being flattened all the way to root.

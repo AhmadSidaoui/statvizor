@@ -248,10 +248,10 @@ export function HierarchyManager({ workspaceId }: Props) {
           initialParentEntityId={addTarget.parentEntityId}
           tree={tree}
           onClose={() => setAddTarget(null)}
-          onSaved={() => {
+          onSaved={(summary) => {
             setAddTarget(null);
             invalidateTree();
-            showToast('Added to hierarchy.', 'success');
+            showToast(summary ?? 'Added to hierarchy.', 'success');
           }}
         />
       )}

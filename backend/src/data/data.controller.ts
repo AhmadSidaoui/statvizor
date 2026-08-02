@@ -141,6 +141,7 @@ export class DataController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('displayUnit') displayUnit?: string,
+    @Query('entityType') entityType?: string,
   ) {
     // Defensive fallback (trailing 30 days) if the caller omits the window —
     // the dashboard always sends an explicit range for the period it picked.
@@ -151,7 +152,7 @@ export class DataController {
     // midnight instant, collapsing the "previous period" window to zero.
     const toDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date();
     const fromDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date(toDate.getTime() - 30 * 24 * 60 * 60 * 1000);
-    return this.dataService.getFinancialSummary(user.userId, workspaceId, fromDate, toDate, displayUnit);
+    return this.dataService.getFinancialSummary(user.userId, workspaceId, fromDate, toDate, displayUnit, entityType);
   }
 
   @Get('revenue-history')

@@ -73,6 +73,16 @@ export class AdminService {
     });
   }
 
+  async setStatus(callingUserId: string, targetId: string, status: 'pending' | 'approved' | 'rejected') {
+    this.assertNotSelf(callingUserId, targetId);
+    await this.findUserOrThrow(targetId);
+    return this.prisma.user.update({
+      where: { id: targetId },
+      data: { status },
+      select: this.publicUserSelect,
+    });
+  }
+
   async remove(callingUserId: string, targetId: string) {
     this.assertNotSelf(callingUserId, targetId);
     await this.findUserOrThrow(targetId);

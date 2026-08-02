@@ -310,6 +310,7 @@ export function FinancialDashboard() {
   const [tab, setTab] = useState<DashboardTab>('overview');
   const [savingRevenueSignal, setSavingRevenueSignal] = useState(false);
   const [savingCostSignal, setSavingCostSignal] = useState(false);
+  const [entityTypeFilter, setEntityTypeFilter] = useState('');
 
   const now = new Date();
   const currentYear = now.getUTCFullYear();
@@ -325,6 +326,7 @@ export function FinancialDashboard() {
     setDisplayUnit(null);
     setActiveProductsOpen(false);
     setTab('overview');
+    setEntityTypeFilter('');
   }, [workspaceId]);
 
   // Switching to a shorter month (e.g. from the 31st to February) would
@@ -364,6 +366,15 @@ export function FinancialDashboard() {
     enabled: !!workspaceId,
   });
   const dailySignals = useMemo(() => signals.filter((s) => s.aggregationLevel === 'daily'), [signals]);
+
+  // Candidates for the entity-type filter — shares its cache with every
+  // other page that lists entity types (Manual Entry, Entities, ...).
+  const { data: entityTypes = [] } = useQuery({
+    queryKey: ['entity-types', workspaceId],
+    queryFn: () => api.listEntityTypes(workspaceId),
+    enabled: !!workspaceId,
+  });
+
 
   async function handleRevenueSignalChange(signalId: string) {
     setSavingRevenueSignal(true);
@@ -410,8 +421,8 @@ export function FinancialDashboard() {
     isFetching,
     error: queryError,
   } = useQuery({
-    queryKey: ['financial-summary', workspaceId, fromKey, toKey, displayUnit],
-    queryFn: () => api.getFinancialSummary(workspaceId, fromKey, toKey, displayUnit ?? undefined),
+    queryKey: ['financial-summary', workspaceId, fromKey, toKey, displayUnit, entityTypeFilter],
+    queryFn: () => api.getFinancialSummary(workspaceId, fromKey, toKey, displayUnit ?? undefined, entityTypeFilter || undefined),
     enabled: !!workspaceId,
     // Keep the outgoing period's data on screen while the next one loads —
     // switching periods never flashes to a blank loading state.
@@ -431,11 +442,11 @@ export function FinancialDashboard() {
       const fk = range.from.toISOString().slice(0, 10);
       const tk = range.to.toISOString().slice(0, 10);
       queryClient.prefetchQuery({
-        queryKey: ['financial-summary', workspaceId, fk, tk, displayUnit],
-        queryFn: () => api.getFinancialSummary(workspaceId, fk, tk, displayUnit ?? undefined),
+        queryKey: ['financial-summary', workspaceId, fk, tk, displayUnit, entityTypeFilter],
+        queryFn: () => api.getFinancialSummary(workspaceId, fk, tk, displayUnit ?? undefined, entityTypeFilter || undefined),
       });
     }
-  }, [workspaceId, scopeType, scopeYear, scopeMonth, scopeWeek, scopeDay, displayUnit, queryClient]);
+  }, [workspaceId, scopeType, scopeYear, scopeMonth, scopeWeek, scopeDay, displayUnit, entityTypeFilter, queryClient]);
 
   const maxWeekday = useMemo(
     () => Math.max(1, ...(summary?.salesByWeekday.map((d) => d.value) ?? [1])),
@@ -516,6 +527,19 @@ export function FinancialDashboard() {
                 {dailySignals.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {entityTypes.length > 1 && (
+            <label className="dashboard-signal-picker">
+              <span className="dashboard-signal-picker-label">Entity type</span>
+              <select className="data-select" value={entityTypeFilter} onChange={(e) => setEntityTypeFilter(e.target.value)}>
+                <option value="">All types</option>
+                {entityTypes.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
                   </option>
                 ))}
               </select>

@@ -48,6 +48,7 @@ export function EntityPicker({
   const [pickerMode, setPickerMode] = useState<'flat' | 'hierarchy'>('flat');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
   const [hierarchyId, setHierarchyId] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loadingNodeId, setLoadingNodeId] = useState<string | null>(null);
@@ -58,9 +59,18 @@ export function EntityPicker({
   }, [search]);
 
   const { data: results = [], isLoading: loading } = useQuery({
-    queryKey: ['top-entities', workspaceId, signalId, debouncedSearch],
-    queryFn: () => api.listEntities(workspaceId, signalId, { search: debouncedSearch || undefined, limit: 30 }),
+    queryKey: ['top-entities', workspaceId, signalId, debouncedSearch, typeFilter],
+    queryFn: () =>
+      api.listEntities(workspaceId, signalId, { search: debouncedSearch || undefined, limit: 30, type: typeFilter || undefined }),
     enabled: !!workspaceId && !!signalId && pickerMode === 'flat',
+  });
+
+  // Candidates for the type filter — shares its cache with every other page
+  // that lists entity types (Manual Entry, Entities, the Dashboard, ...).
+  const { data: entityTypes = [] } = useQuery({
+    queryKey: ['entity-types', workspaceId],
+    queryFn: () => api.listEntityTypes(workspaceId),
+    enabled: !!workspaceId,
   });
 
   const { data: hierarchies = [] } = useQuery({
@@ -198,6 +208,20 @@ export function EntityPicker({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          {entityTypes.length > 1 && (
+            <select
+              className="data-select entity-type-filter"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+            >
+              <option value="">All types</option>
+              {entityTypes.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          )}
           <div className="entity-results">
             {loading ? (
               <div className="entity-loading">Searching…</div>

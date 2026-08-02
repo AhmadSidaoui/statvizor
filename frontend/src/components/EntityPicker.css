@@ -150,6 +150,11 @@
   margin-bottom: 10px;
 }
 
+.entity-type-filter {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
 .entity-hierarchy-tree {
   max-height: 320px;
 }

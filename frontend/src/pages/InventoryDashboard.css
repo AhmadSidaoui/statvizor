@@ -14,6 +14,12 @@
   margin-top: 16px;
 }
 
+.inventory-table-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .inventory-filter-input {
   border: 1px solid var(--color-border);
   border-radius: 6px;
@@ -64,6 +70,11 @@
 @media (max-width: 720px) {
   .inventory-filter-input {
     width: 100%;
+  }
+
+  .inventory-table-filters {
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .inventory-table-card .panel-head {

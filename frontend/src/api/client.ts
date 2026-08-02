@@ -513,6 +513,9 @@ export const api = {
 
   rejectUser: (userId: string) => request<AdminUser>(`/admin/users/${userId}/reject`, { method: 'POST' }),
 
+  setUserStatus: (userId: string, status: 'pending' | 'approved' | 'rejected') =>
+    request<AdminUser>(`/admin/users/${userId}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+
   deleteUser: (userId: string) => request<{ deleted: boolean }>(`/admin/users/${userId}`, { method: 'DELETE' }),
 
   grantWorkspaceAccess: (userId: string, workspaceId: string) =>
@@ -569,9 +572,10 @@ export const api = {
 
   getStats: (workspaceId: string) => request<WorkspaceStats>(`/workspaces/${workspaceId}/stats`),
 
-  getFinancialSummary: (workspaceId: string, from: string, to: string, displayUnit?: string) => {
+  getFinancialSummary: (workspaceId: string, from: string, to: string, displayUnit?: string, entityType?: string) => {
     const params = new URLSearchParams({ from, to });
     if (displayUnit) params.set('displayUnit', displayUnit);
+    if (entityType) params.set('entityType', entityType);
     return request<FinancialSummary>(`/workspaces/${workspaceId}/financial-summary?${params.toString()}`);
   },
 
@@ -684,9 +688,10 @@ export const api = {
     return request<{ values: number[] }>(`/workspaces/${workspaceId}/signals/${signalId}/trend?${params.toString()}`);
   },
 
-  listEntities: (workspaceId: string, signalId: string, options: { search?: string; limit?: number } = {}) => {
+  listEntities: (workspaceId: string, signalId: string, options: { search?: string; limit?: number; type?: string } = {}) => {
     const params = new URLSearchParams({ signalId, limit: String(options.limit ?? 10) });
     if (options.search) params.set('search', options.search);
+    if (options.type) params.set('type', options.type);
     return request<TopEntity[]>(`/workspaces/${workspaceId}/entities?${params.toString()}`);
   },
 
@@ -729,6 +734,12 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ entityId, parentEntityId }),
     }),
+
+  bulkUpsertHierarchyNodes: (workspaceId: string, hierarchyId: string, entityIds: string[], parentEntityId: string | null) =>
+    request<{ added: number; skipped: { entityId: string; reason: string }[] }>(
+      `/workspaces/${workspaceId}/hierarchies/${hierarchyId}/nodes/bulk`,
+      { method: 'PUT', body: JSON.stringify({ entityIds, parentEntityId }) },
+    ),
 
   removeHierarchyNode: (workspaceId: string, hierarchyId: string, entityId: string) =>
     request<{ removed: boolean }>(`/workspaces/${workspaceId}/hierarchies/${hierarchyId}/nodes/${entityId}`, {

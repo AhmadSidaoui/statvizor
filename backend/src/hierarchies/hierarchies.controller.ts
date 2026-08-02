@@ -4,6 +4,7 @@ import { CurrentUser, AuthenticatedUser } from '../auth/current-user.decorator';
 import { HierarchiesService } from './hierarchies.service';
 import { CreateHierarchyDto } from './dto/create-hierarchy.dto';
 import { UpsertHierarchyNodeDto } from './dto/upsert-hierarchy-node.dto';
+import { BulkUpsertHierarchyNodesDto } from './dto/bulk-upsert-hierarchy-nodes.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('workspaces/:workspaceId/hierarchies')
@@ -61,6 +62,16 @@ export class HierarchiesController {
     @Body() dto: UpsertHierarchyNodeDto,
   ) {
     return this.hierarchiesService.upsertNode(user.userId, workspaceId, hierarchyId, dto);
+  }
+
+  @Put(':hierarchyId/nodes/bulk')
+  bulkUpsertNodes(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Param('hierarchyId') hierarchyId: string,
+    @Body() dto: BulkUpsertHierarchyNodesDto,
+  ) {
+    return this.hierarchiesService.bulkUpsertNodes(user.userId, workspaceId, hierarchyId, dto.entityIds, dto.parentEntityId ?? null);
   }
 
   @Delete(':hierarchyId/nodes/:entityId')

@@ -286,9 +286,13 @@ export class DataService {
     const limit = options.limit ?? 10;
 
     let entityIdFilter: string[] | undefined;
-    if (options.search) {
+    if (options.search || options.type) {
       const matches = await this.prisma.entity.findMany({
-        where: { workspaceId, name: { contains: options.search, mode: 'insensitive' } },
+        where: {
+          workspaceId,
+          ...(options.type ? { type: options.type } : {}),
+          ...(options.search ? { name: { contains: options.search, mode: 'insensitive' as const } } : {}),
+        },
         select: { id: true },
       });
       entityIdFilter = matches.map((m) => m.id);
@@ -493,7 +497,14 @@ export class DataService {
   // window the user picked on the dashboard (a year, a month, or a week
   // within a month) — the "previous period" comparison used for the delta
   // badges is always the immediately preceding window of the same length.
-  async getFinancialSummary(userId: string, workspaceId: string, from: Date, to: Date, displayUnit?: string) {
+  async getFinancialSummary(
+    userId: string,
+    workspaceId: string,
+    from: Date,
+    to: Date,
+    displayUnit?: string,
+    entityType?: string,
+  ) {
     await this.workspacesService.assertMembership(userId, workspaceId);
 
     const revenueSignal = await this.resolveRevenueSignal(workspaceId);
@@ -539,6 +550,11 @@ export class DataService {
     const previousFrom = new Date(currentFrom.getTime() - windowMs);
     const previousTo = currentFrom;
 
+    // Filtering by the entity's own type — narrows every aggregate below to
+    // (say) just "Product" and excludes "Raw Material" — rather than pre-
+    // resolving entity ids ourselves; Prisma pushes this into the join.
+    const entityScope = entityType ? { entity: { type: entityType } } : {};
+
     const [
       dailyTrend,
       currentByEntity,
@@ -551,38 +567,38 @@ export class DataService {
     ] = await Promise.all([
       this.prisma.dailyValue.groupBy({
         by: ['date'],
-        where: { signalId: revenueSignal.id, date: { gte: currentFrom, lte: to } },
+        where: { signalId: revenueSignal.id, date: { gte: currentFrom, lte: to }, ...entityScope },
         _sum: { value: true },
         orderBy: { date: 'asc' },
       }),
       this.prisma.dailyValue.groupBy({
         by: ['entityId'],
-        where: { signalId: revenueSignal.id, date: { gte: currentFrom, lte: to } },
+        where: { signalId: revenueSignal.id, date: { gte: currentFrom, lte: to }, ...entityScope },
         _sum: { value: true },
         orderBy: { _sum: { value: 'desc' } },
       }),
       this.prisma.dailyValue.groupBy({
         by: ['entityId'],
-        where: { signalId: revenueSignal.id, date: { gte: previousFrom, lt: previousTo } },
+        where: { signalId: revenueSignal.id, date: { gte: previousFrom, lt: previousTo }, ...entityScope },
         _sum: { value: true },
       }),
       unitsSignal
         ? this.prisma.dailyValue.groupBy({
             by: ['entityId'],
-            where: { signalId: unitsSignal.id, date: { gte: currentFrom, lte: to } },
+            where: { signalId: unitsSignal.id, date: { gte: currentFrom, lte: to }, ...entityScope },
             _sum: { value: true },
           })
         : Promise.resolve([]),
       unitsSignal
         ? this.prisma.dailyValue.aggregate({
-            where: { signalId: unitsSignal.id, date: { gte: previousFrom, lt: previousTo } },
+            where: { signalId: unitsSignal.id, date: { gte: previousFrom, lt: previousTo }, ...entityScope },
             _sum: { value: true },
           })
         : Promise.resolve(null),
       costSignal
         ? this.prisma.dailyValue.groupBy({
             by: ['date'],
-            where: { signalId: costSignal.id, date: { gte: currentFrom, lte: to } },
+            where: { signalId: costSignal.id, date: { gte: currentFrom, lte: to }, ...entityScope },
             _sum: { value: true },
             orderBy: { date: 'asc' },
           })
@@ -590,7 +606,7 @@ export class DataService {
       costSignal
         ? this.prisma.dailyValue.groupBy({
             by: ['entityId'],
-            where: { signalId: costSignal.id, date: { gte: currentFrom, lte: to } },
+            where: { signalId: costSignal.id, date: { gte: currentFrom, lte: to }, ...entityScope },
             _sum: { value: true },
             orderBy: { _sum: { value: 'desc' } },
           })
@@ -598,7 +614,7 @@ export class DataService {
       costSignal
         ? this.prisma.dailyValue.groupBy({
             by: ['entityId'],
-            where: { signalId: costSignal.id, date: { gte: previousFrom, lt: previousTo } },
+            where: { signalId: costSignal.id, date: { gte: previousFrom, lt: previousTo }, ...entityScope },
             _sum: { value: true },
           })
         : Promise.resolve([] as { entityId: string; _sum: { value: number | null } }[]),

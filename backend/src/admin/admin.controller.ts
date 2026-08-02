@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AdminGuard } from './admin.guard';
 import { CurrentUser, AuthenticatedUser } from '../auth/current-user.decorator';
 import { AdminService } from './admin.service';
 import { GrantWorkspaceDto } from './dto/grant-workspace.dto';
+import { SetUserStatusDto } from './dto/set-user-status.dto';
 
 @UseGuards(JwtAuthGuard, AdminGuard)
 @Controller('admin')
@@ -28,6 +29,15 @@ export class AdminController {
   @Post('users/:id/reject')
   reject(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.adminService.reject(user.userId, id);
+  }
+
+  @Patch('users/:id/status')
+  setStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: SetUserStatusDto,
+  ) {
+    return this.adminService.setStatus(user.userId, id, dto.status);
   }
 
   @Delete('users/:id')

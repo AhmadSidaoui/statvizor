@@ -54,6 +54,16 @@ export function UsersPage() {
     }
   }
 
+  async function handleStatusChange(id: string, email: string, status: 'pending' | 'approved' | 'rejected') {
+    try {
+      await api.setUserStatus(id, status);
+      invalidate();
+      showToast(`Set ${email}'s status to ${status}.`, 'success');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Could not update status', 'error');
+    }
+  }
+
   async function handleDelete(id: string, email: string) {
     if (!confirm(`Delete ${email}'s account? This also removes their workspace access.`)) return;
     try {
@@ -170,14 +180,29 @@ export function UsersPage() {
                       </span>
                     </td>
                     <td>
-                      <span
-                        className={`badge ${
-                          u.status === 'approved' ? 'badge-success' : u.status === 'rejected' ? 'badge-error' : 'badge-neutral'
-                        }`}
-                      >
-                        {u.status}
-                        {!u.emailVerified ? ' · unverified' : ''}
-                      </span>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span
+                          className={`badge ${
+                            u.status === 'approved' ? 'badge-success' : u.status === 'rejected' ? 'badge-error' : 'badge-neutral'
+                          }`}
+                        >
+                          {u.status}
+                          {!u.emailVerified ? ' · unverified' : ''}
+                        </span>
+                        {!isSelf && (
+                          <select
+                            aria-label={`Change status for ${u.email}`}
+                            value={u.status}
+                            onChange={(e) =>
+                              handleStatusChange(u.id, u.email, e.target.value as 'pending' | 'approved' | 'rejected')
+                            }
+                          >
+                            <option value="pending">Pending</option>
+                            <option value="approved">Approved</option>
+                            <option value="rejected">Rejected</option>
+                          </select>
+                        )}
+                      </div>
                     </td>
                     <td>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
