@@ -40,6 +40,26 @@ model Workspace {
   // Cleared automatically (never left dangling) if that signal is deleted.
   revenueSignalId String?
   revenueSignal   Signal?  @relation("WorkspaceRevenueSignal", fields: [revenueSignalId], references: [id], onDelete: SetNull)
+  // Same idea as revenueSignalId, for the Dashboard's Costs tab — a daily
+  // signal (e.g. cost of goods, expenses). DataService.resolveCostSignal
+  // falls back to a name heuristic, but unlike revenue there's no
+  // "just pick any daily signal" fallback: an unrelated guess here would
+  // silently produce a bogus margin, which is worse than staying locked.
+  costSignalId String?
+  costSignal   Signal?  @relation("WorkspaceCostSignal", fields: [costSignalId], references: [id], onDelete: SetNull)
+  // Inventory dashboard signal selection — all static (current on-hand
+  // snapshot, not a time series). Units and weight are separate so a
+  // workspace can track either or both (e.g. packaged goods by unit count,
+  // bulk ingredients by weight) without forcing one unit system on everything.
+  stockUnitsSignalId String?
+  stockUnitsSignal   Signal?  @relation("WorkspaceStockUnitsSignal", fields: [stockUnitsSignalId], references: [id], onDelete: SetNull)
+  stockWeightSignalId String?
+  stockWeightSignal   Signal?  @relation("WorkspaceStockWeightSignal", fields: [stockWeightSignalId], references: [id], onDelete: SetNull)
+  // Optional per-entity static signal holding each item's minimum-stock
+  // level — an entity's current stock (units and/or weight) below its own
+  // reorder threshold value is what the Inventory dashboard flags as low.
+  reorderThresholdSignalId String?
+  reorderThresholdSignal   Signal?  @relation("WorkspaceReorderThresholdSignal", fields: [reorderThresholdSignalId], references: [id], onDelete: SetNull)
   // A small pre-cropped/resized logo the owner uploaded for this workspace,
   // stored as a data URL ("data:image/png;base64,...") so it round-trips
   // straight into an <img src> with no separate binary-serving endpoint —
@@ -188,6 +208,10 @@ model Signal {
   // revenue source (see Workspace.revenueSignal) — at most one in practice,
   // but modeled as the required array side of the relation.
   revenueForWorkspaces Workspace[] @relation("WorkspaceRevenueSignal")
+  costForWorkspaces               Workspace[] @relation("WorkspaceCostSignal")
+  stockUnitsForWorkspaces         Workspace[] @relation("WorkspaceStockUnitsSignal")
+  stockWeightForWorkspaces        Workspace[] @relation("WorkspaceStockWeightSignal")
+  reorderThresholdForWorkspaces   Workspace[] @relation("WorkspaceReorderThresholdSignal")
 
   @@unique([workspaceId, name])
 }

@@ -163,6 +163,11 @@ export class DataController {
     return this.dataService.getRevenueHistory(user.userId, workspaceId, displayUnit);
   }
 
+  @Get('inventory-summary')
+  getInventorySummary(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
+    return this.dataService.getInventorySummary(user.userId, workspaceId);
+  }
+
   @Get('static-entity-types')
   listStaticEntityTypes(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
     return this.dataService.listStaticEntityTypes(user.userId, workspaceId);

@@ -6,6 +6,10 @@ import { WorkspacesService } from './workspaces.service';
 import { CreateWorkspaceDto } from './dto/create-workspace.dto';
 import { UpdateWorkspaceLogoDto } from './dto/update-workspace-logo.dto';
 import { UpdateRevenueSignalDto } from './dto/update-revenue-signal.dto';
+import { UpdateCostSignalDto } from './dto/update-cost-signal.dto';
+import { UpdateStockUnitsSignalDto } from './dto/update-stock-units-signal.dto';
+import { UpdateStockWeightSignalDto } from './dto/update-stock-weight-signal.dto';
+import { UpdateReorderThresholdSignalDto } from './dto/update-reorder-threshold-signal.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('workspaces')
@@ -51,5 +55,41 @@ export class WorkspacesController {
     @Body() dto: UpdateRevenueSignalDto,
   ) {
     return this.workspacesService.updateRevenueSignal(user.userId, workspaceId, dto.signalId ?? null);
+  }
+
+  @Patch(':workspaceId/cost-signal')
+  updateCostSignal(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Body() dto: UpdateCostSignalDto,
+  ) {
+    return this.workspacesService.updateCostSignal(user.userId, workspaceId, dto.signalId ?? null);
+  }
+
+  @Patch(':workspaceId/stock-units-signal')
+  updateStockUnitsSignal(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Body() dto: UpdateStockUnitsSignalDto,
+  ) {
+    return this.workspacesService.updateStockUnitsSignal(user.userId, workspaceId, dto.signalId ?? null);
+  }
+
+  @Patch(':workspaceId/stock-weight-signal')
+  updateStockWeightSignal(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Body() dto: UpdateStockWeightSignalDto,
+  ) {
+    return this.workspacesService.updateStockWeightSignal(user.userId, workspaceId, dto.signalId ?? null);
+  }
+
+  @Patch(':workspaceId/reorder-threshold-signal')
+  updateReorderThresholdSignal(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Body() dto: UpdateReorderThresholdSignalDto,
+  ) {
+    return this.workspacesService.updateReorderThresholdSignal(user.userId, workspaceId, dto.signalId ?? null);
   }
 }

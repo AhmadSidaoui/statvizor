@@ -30,6 +30,13 @@ export interface Workspace {
   // Explicit override for which daily Signal the Dashboard's revenue figures
   // come from — null means it's still auto-detected (see FinancialSummary.revenueSignalName).
   revenueSignalId: string | null;
+  // Same idea, for the Costs tab — see FinancialSummary.costSignalName.
+  costSignalId: string | null;
+  // Inventory dashboard signal overrides — no auto-detect fallback for any
+  // of these (see InventorySummary), so null just means "not set up yet".
+  stockUnitsSignalId: string | null;
+  stockWeightSignalId: string | null;
+  reorderThresholdSignalId: string | null;
 }
 
 export interface Connection {
@@ -156,6 +163,21 @@ export interface FinancialActiveProduct {
   units: number | null;
 }
 
+export interface FinancialCostDriver {
+  entityId: string;
+  entityName: string;
+  cost: number;
+}
+
+export interface ProductProfitability {
+  entityId: string;
+  entityName: string;
+  revenue: number;
+  cost: number;
+  profit: number;
+  marginPct: number | null;
+}
+
 export interface FinancialSummary {
   available: boolean;
   currency: string | null;
@@ -172,6 +194,53 @@ export interface FinancialSummary {
   activeProductsList: FinancialActiveProduct[];
   salesByWeekday: { weekday: number; value: number }[];
   topProducts: FinancialTopProduct[];
+  costAvailable: boolean;
+  costSignalName: string | null;
+  totalCost: number;
+  costChangePct: number | null;
+  previousCost: number | null;
+  grossProfit: number | null;
+  previousGrossProfit: number | null;
+  grossProfitChangePct: number | null;
+  grossMarginPct: number | null;
+  previousGrossMarginPct: number | null;
+  costByWeekday: { weekday: number; value: number }[];
+  topCostDrivers: FinancialCostDriver[];
+  productProfitability: ProductProfitability[];
+}
+
+export interface InventoryItem {
+  entityId: string;
+  entityName: string;
+  entityType: string;
+  unitsQty: number | null;
+  weightQty: number | null;
+  reorderThreshold: number | null;
+  isLow: boolean;
+  lastUpdatedAt: string | null;
+  isStale: boolean;
+}
+
+export interface InventoryTypeBreakdown {
+  type: string;
+  unitsQty: number;
+  weightQty: number;
+  skuCount: number;
+}
+
+export interface InventorySummary {
+  available: boolean;
+  stockUnitsSignalName: string | null;
+  stockWeightSignalName: string | null;
+  unitsUnit: string | null;
+  weightUnit: string | null;
+  totalSkusTracked: number;
+  totalUnitsInStock: number | null;
+  totalWeightInStock: number | null;
+  lowStockCount: number;
+  staleCount: number;
+  byType: InventoryTypeBreakdown[];
+  items: InventoryItem[];
 }
 
 export interface RevenueHistory {
@@ -474,6 +543,30 @@ export const api = {
       body: JSON.stringify({ signalId }),
     }),
 
+  updateWorkspaceCostSignal: (workspaceId: string, signalId: string | null) =>
+    request<Workspace>(`/workspaces/${workspaceId}/cost-signal`, {
+      method: 'PATCH',
+      body: JSON.stringify({ signalId }),
+    }),
+
+  updateWorkspaceStockUnitsSignal: (workspaceId: string, signalId: string | null) =>
+    request<Workspace>(`/workspaces/${workspaceId}/stock-units-signal`, {
+      method: 'PATCH',
+      body: JSON.stringify({ signalId }),
+    }),
+
+  updateWorkspaceStockWeightSignal: (workspaceId: string, signalId: string | null) =>
+    request<Workspace>(`/workspaces/${workspaceId}/stock-weight-signal`, {
+      method: 'PATCH',
+      body: JSON.stringify({ signalId }),
+    }),
+
+  updateWorkspaceReorderThresholdSignal: (workspaceId: string, signalId: string | null) =>
+    request<Workspace>(`/workspaces/${workspaceId}/reorder-threshold-signal`, {
+      method: 'PATCH',
+      body: JSON.stringify({ signalId }),
+    }),
+
   getStats: (workspaceId: string) => request<WorkspaceStats>(`/workspaces/${workspaceId}/stats`),
 
   getFinancialSummary: (workspaceId: string, from: string, to: string, displayUnit?: string) => {
@@ -487,6 +580,9 @@ export const api = {
     if (displayUnit) params.set('displayUnit', displayUnit);
     return request<RevenueHistory>(`/workspaces/${workspaceId}/revenue-history?${params.toString()}`);
   },
+
+  getInventorySummary: (workspaceId: string) =>
+    request<InventorySummary>(`/workspaces/${workspaceId}/inventory-summary`),
 
   listConnections: (workspaceId: string) => request<Connection[]>(`/workspaces/${workspaceId}/connections`),
 

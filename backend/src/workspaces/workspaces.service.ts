@@ -112,6 +112,46 @@ export class WorkspacesService {
     });
   }
 
+  // Shared validation for the signal-override setters below — signalId ===
+  // null always clears the override, no validation needed for that case.
+  private async validateSignalOverride(workspaceId: string, signalId: string | null, requiredLevel: string) {
+    if (!signalId) return;
+    const signal = await this.prisma.signal.findUnique({ where: { id: signalId } });
+    if (!signal || signal.workspaceId !== workspaceId) {
+      throw new BadRequestException('Signal not found in this workspace');
+    }
+    if (signal.aggregationLevel !== requiredLevel) {
+      throw new BadRequestException(`Only a ${requiredLevel} signal can be used here`);
+    }
+  }
+
+  // Same pattern as updateRevenueSignal, for the Dashboard's Costs tab.
+  async updateCostSignal(userId: string, workspaceId: string, signalId: string | null) {
+    await this.assertMembership(userId, workspaceId);
+    await this.validateSignalOverride(workspaceId, signalId, 'daily');
+    return this.prisma.workspace.update({ where: { id: workspaceId }, data: { costSignalId: signalId } });
+  }
+
+  // The three Inventory dashboard signal overrides below are all "static"
+  // (current on-hand snapshot, not a time series).
+  async updateStockUnitsSignal(userId: string, workspaceId: string, signalId: string | null) {
+    await this.assertMembership(userId, workspaceId);
+    await this.validateSignalOverride(workspaceId, signalId, 'static');
+    return this.prisma.workspace.update({ where: { id: workspaceId }, data: { stockUnitsSignalId: signalId } });
+  }
+
+  async updateStockWeightSignal(userId: string, workspaceId: string, signalId: string | null) {
+    await this.assertMembership(userId, workspaceId);
+    await this.validateSignalOverride(workspaceId, signalId, 'static');
+    return this.prisma.workspace.update({ where: { id: workspaceId }, data: { stockWeightSignalId: signalId } });
+  }
+
+  async updateReorderThresholdSignal(userId: string, workspaceId: string, signalId: string | null) {
+    await this.assertMembership(userId, workspaceId);
+    await this.validateSignalOverride(workspaceId, signalId, 'static');
+    return this.prisma.workspace.update({ where: { id: workspaceId }, data: { reorderThresholdSignalId: signalId } });
+  }
+
   // Cheap aggregate counts for the Dashboard page — computed via prisma.count()
   // rather than fetching full lists client-side (the Entities table alone can
   // already run into the hundreds of rows per workspace).

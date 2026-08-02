@@ -10,6 +10,18 @@ access to the database. The agent only ever receives *what query to run*, and
 only ever sends back rows or an error — never anything else about your
 database.
 
+## Two versions — pick one
+
+- **`index.js`** (Node.js) — use this unless you have a reason not to.
+- **`agent.ps1`** (PowerShell) — functionally identical, for a machine that
+  can't run modern Node.js (Node 18+ doesn't support Windows 7/8/8.1). Needs
+  only PowerShell 5.1 and .NET Framework, both of which a Windows 7 SP1
+  machine already has or can get via a single Microsoft update — no Node,
+  no `npm install`, nothing else to maintain. Reads the same `.env` file.
+  Run it with `powershell.exe -ExecutionPolicy Bypass -File agent.ps1`, and
+  point Task Scheduler's Action at `powershell.exe` with those same arguments
+  instead of `node.exe`/`index.js`.
+
 ## How it works
 
 1. It polls `GET /agent/next-job` every `POLL_INTERVAL_MS` (default 30s).

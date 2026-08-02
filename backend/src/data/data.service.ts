@@ -463,6 +463,29 @@ export class DataService {
     );
   }
 
+  // Same shape as resolveRevenueSignal, but deliberately with no "just pick
+  // any daily signal" last resort — an unrelated guess here would silently
+  // produce a bogus margin (or make revenue look like its own cost), which is
+  // worse than the Costs tab staying locked until a real cost signal is set.
+  private async resolveCostSignal(workspaceId: string) {
+    const workspace = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { costSignalId: true },
+    });
+    if (workspace?.costSignalId) {
+      const explicit = await this.prisma.signal.findUnique({ where: { id: workspace.costSignalId } });
+      if (explicit) return explicit;
+    }
+
+    return this.prisma.signal.findFirst({
+      where: {
+        workspaceId,
+        aggregationLevel: 'daily',
+        name: { in: ['cost_amount', 'cost', 'cogs', 'cost_of_goods', 'expense_amount', 'expenses'] },
+      },
+    });
+  }
+
   // Everything the Dashboard's financial view needs, in one call — this DB is
   // a remote host where round trips (not query cost) dominate latency, so this
   // batches every aggregate the page needs into one Promise.all rather than
@@ -492,17 +515,40 @@ export class DataService {
         activeProductsList: [],
         salesByWeekday: [],
         topProducts: [],
+        costAvailable: false as const,
+        costSignalName: null,
+        totalCost: 0,
+        costChangePct: null,
+        previousCost: null,
+        grossProfit: null,
+        previousGrossProfit: null,
+        grossProfitChangePct: null,
+        grossMarginPct: null,
+        previousGrossMarginPct: null,
+        costByWeekday: [],
+        topCostDrivers: [],
+        productProfitability: [],
       };
     }
 
     const unitsSignal = await this.prisma.signal.findFirst({ where: { workspaceId, name: 'units_sold' } });
+    const costSignal = await this.resolveCostSignal(workspaceId);
 
     const currentFrom = from;
     const windowMs = to.getTime() - from.getTime();
     const previousFrom = new Date(currentFrom.getTime() - windowMs);
     const previousTo = currentFrom;
 
-    const [dailyTrend, currentByEntity, previousByEntity, unitsByEntity, previousUnitsAgg] = await Promise.all([
+    const [
+      dailyTrend,
+      currentByEntity,
+      previousByEntity,
+      unitsByEntity,
+      previousUnitsAgg,
+      costDailyTrend,
+      costByEntity,
+      previousCostByEntity,
+    ] = await Promise.all([
       this.prisma.dailyValue.groupBy({
         by: ['date'],
         where: { signalId: revenueSignal.id, date: { gte: currentFrom, lte: to } },
@@ -533,6 +579,29 @@ export class DataService {
             _sum: { value: true },
           })
         : Promise.resolve(null),
+      costSignal
+        ? this.prisma.dailyValue.groupBy({
+            by: ['date'],
+            where: { signalId: costSignal.id, date: { gte: currentFrom, lte: to } },
+            _sum: { value: true },
+            orderBy: { date: 'asc' },
+          })
+        : Promise.resolve([] as { date: Date; _sum: { value: number | null } }[]),
+      costSignal
+        ? this.prisma.dailyValue.groupBy({
+            by: ['entityId'],
+            where: { signalId: costSignal.id, date: { gte: currentFrom, lte: to } },
+            _sum: { value: true },
+            orderBy: { _sum: { value: 'desc' } },
+          })
+        : Promise.resolve([] as { entityId: string; _sum: { value: number | null } }[]),
+      costSignal
+        ? this.prisma.dailyValue.groupBy({
+            by: ['entityId'],
+            where: { signalId: costSignal.id, date: { gte: previousFrom, lt: previousTo } },
+            _sum: { value: true },
+          })
+        : Promise.resolve([] as { entityId: string; _sum: { value: number | null } }[]),
     ]);
 
     // Conversion timeline for revenueSignal.unit -> displayUnit, fetched once.
@@ -565,10 +634,40 @@ export class DataService {
 
     const topEntityIds = currentByEntity.slice(0, 10).map((r) => r.entityId);
 
-    // Every active entity needs a name for the "Active Products" popup list,
-    // not just the top-10 subset used for the Top Products panel.
+    // Cost conversion mirrors revenue's — its own signal, own unit, own rate.
+    // Independent because a cost signal isn't guaranteed to share revenue's
+    // unit (though in practice it usually will, for margin math to make sense).
+    const costAvailable = !!costSignal;
+    const costConversionTimeline =
+      costSignal && displayUnit && costSignal.unit && displayUnit !== costSignal.unit
+        ? await this.unitsService.getRateTimeline(workspaceId, costSignal.unit, displayUnit)
+        : null;
+    const costLatestRate = costConversionTimeline ? this.unitsService.pickRate(costConversionTimeline) : null;
+
+    const totalCostRaw = costByEntity.reduce((sum, r) => sum + (r._sum.value ?? 0), 0);
+    const previousCostRaw = previousCostByEntity.reduce((sum, r) => sum + (r._sum.value ?? 0), 0);
+    const costChangePct = costAvailable && previousCostRaw > 0 ? ((totalCostRaw - previousCostRaw) / previousCostRaw) * 100 : null;
+    const totalCost = costLatestRate !== null ? totalCostRaw * costLatestRate : totalCostRaw;
+    const previousCost = costLatestRate !== null ? previousCostRaw * costLatestRate : previousCostRaw;
+
+    const costByEntityMap = new Map(costByEntity.map((r) => [r.entityId, r._sum.value ?? 0]));
+    const topCostEntityIds = costByEntity.slice(0, 10).map((r) => r.entityId);
+
+    const grossProfit = costAvailable ? totalRevenue - totalCost : null;
+    const previousGrossProfit = costAvailable ? previousRevenue - previousCost : null;
+    const grossProfitChangePct =
+      grossProfit !== null && previousGrossProfit !== null && previousGrossProfit !== 0
+        ? ((grossProfit - previousGrossProfit) / Math.abs(previousGrossProfit)) * 100
+        : null;
+    const grossMarginPct = grossProfit !== null && totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : null;
+    const previousGrossMarginPct =
+      previousGrossProfit !== null && previousRevenue > 0 ? (previousGrossProfit / previousRevenue) * 100 : null;
+
+    // Every active entity needs a name for the "Active Products" popup list
+    // and the cost-driver/profitability tables, not just the top-10 subsets
+    // used for their respective panels.
     const entities = await this.prisma.entity.findMany({
-      where: { id: { in: currentByEntity.map((r) => r.entityId) } },
+      where: { id: { in: Array.from(new Set([...currentByEntity.map((r) => r.entityId), ...costByEntity.map((r) => r.entityId)])) } },
     });
     const nameById = new Map(entities.map((e) => [e.id, e.name]));
 
@@ -578,6 +677,35 @@ export class DataService {
       const rate = conversionTimeline ? this.unitsService.pickRate(conversionTimeline, d.date) : null;
       weekdaySums[d.date.getDay()] += rate !== null ? raw * rate : raw;
     }
+
+    const costWeekdaySums = [0, 0, 0, 0, 0, 0, 0];
+    for (const d of costDailyTrend) {
+      const raw = d._sum.value ?? 0;
+      const rate = costConversionTimeline ? this.unitsService.pickRate(costConversionTimeline, d.date) : null;
+      costWeekdaySums[d.date.getDay()] += rate !== null ? raw * rate : raw;
+    }
+
+    // Only entities with both a revenue and a cost figure in this window can
+    // have a real profit computed — usually the case when cost is tracked
+    // per product, empty when it's tracked some other way (e.g. per ingredient).
+    const productProfitability = Array.from(currentByEntityMap.keys())
+      .filter((id) => costByEntityMap.has(id))
+      .map((id) => {
+        const revenueRaw = currentByEntityMap.get(id) ?? 0;
+        const costRaw = costByEntityMap.get(id) ?? 0;
+        const revenue = latestRate !== null ? revenueRaw * latestRate : revenueRaw;
+        const cost = costLatestRate !== null ? costRaw * costLatestRate : costRaw;
+        const profit = revenue - cost;
+        return {
+          entityId: id,
+          entityName: nameById.get(id) ?? id,
+          revenue,
+          cost,
+          profit,
+          marginPct: revenue > 0 ? (profit / revenue) * 100 : null,
+        };
+      })
+      .sort((a, b) => b.profit - a.profit);
 
     return {
       available: true as const,
@@ -612,6 +740,26 @@ export class DataService {
           units: unitsSignal ? (unitsByEntityMap.get(id) ?? 0) : null,
         };
       }),
+      costAvailable,
+      costSignalName: costSignal?.name ?? null,
+      totalCost,
+      costChangePct,
+      previousCost: costAvailable ? previousCost : null,
+      grossProfit,
+      previousGrossProfit,
+      grossProfitChangePct,
+      grossMarginPct,
+      previousGrossMarginPct,
+      costByWeekday: costWeekdaySums.map((value, weekday) => ({ weekday, value })),
+      topCostDrivers: topCostEntityIds.map((id) => {
+        const cost = costByEntityMap.get(id) ?? 0;
+        return {
+          entityId: id,
+          entityName: nameById.get(id) ?? id,
+          cost: costLatestRate !== null ? cost * costLatestRate : cost,
+        };
+      }),
+      productProfitability,
     };
   }
 
@@ -711,6 +859,163 @@ export class DataService {
       columns: Array.from(columns).sort(),
       columnUnits,
       rows: Array.from(rowsByEntityId.values()).sort((a, b) => a.entityName.localeCompare(b.entityName)),
+    };
+  }
+
+  // A static value counts as stale once it's this many days old — a rough
+  // "this probably hasn't been physically recounted recently" signal.
+  private static readonly INVENTORY_STALE_DAYS = 30;
+
+  // Unlike revenue/cost there's no name-heuristic fallback here at all: there's
+  // no safe guess for "which static signal is stock level" the way
+  // "sales_amount" is a safe guess for revenue, so the Inventory dashboard
+  // stays unavailable until its owner explicitly points at real signals.
+  private async resolveInventorySignals(workspaceId: string) {
+    const workspace = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { stockUnitsSignalId: true, stockWeightSignalId: true, reorderThresholdSignalId: true },
+    });
+    const [stockUnitsSignal, stockWeightSignal, reorderThresholdSignal] = await Promise.all([
+      this.prisma.signal.findUnique({ where: { id: workspace?.stockUnitsSignalId ?? '' } }),
+      this.prisma.signal.findUnique({ where: { id: workspace?.stockWeightSignalId ?? '' } }),
+      this.prisma.signal.findUnique({ where: { id: workspace?.reorderThresholdSignalId ?? '' } }),
+    ]);
+    return { stockUnitsSignal, stockWeightSignal, reorderThresholdSignal };
+  }
+
+  // Everything the Inventory dashboard needs, in one call — same "batch
+  // everything this page needs into one round trip" reasoning as
+  // getFinancialSummary. Built on StaticValue (current on-hand snapshot,
+  // replaced wholesale on each update) rather than a time series, since stock
+  // level is a "what's true right now" fact, not a daily history.
+  async getInventorySummary(userId: string, workspaceId: string) {
+    await this.workspacesService.assertMembership(userId, workspaceId);
+
+    const { stockUnitsSignal, stockWeightSignal, reorderThresholdSignal } = await this.resolveInventorySignals(workspaceId);
+
+    if (!stockUnitsSignal && !stockWeightSignal) {
+      return {
+        available: false as const,
+        stockUnitsSignalName: null,
+        stockWeightSignalName: null,
+        unitsUnit: null,
+        weightUnit: null,
+        totalSkusTracked: 0,
+        totalUnitsInStock: null,
+        totalWeightInStock: null,
+        lowStockCount: 0,
+        staleCount: 0,
+        byType: [],
+        items: [],
+      };
+    }
+
+    // Filtering on a signal id that never matches (empty string) rather than
+    // branching the query keeps every promise below the same shape — Prisma's
+    // groupBy/findMany result types stay concrete instead of widening to a
+    // union that TypeScript can't always reduce cleanly across a large
+    // Promise.all (see the similar cost queries above).
+    const [unitsValues, weightValues, thresholdValues] = await Promise.all([
+      this.prisma.staticValue.findMany({
+        where: { signalId: stockUnitsSignal?.id ?? '' },
+        include: { entity: true },
+      }),
+      this.prisma.staticValue.findMany({
+        where: { signalId: stockWeightSignal?.id ?? '' },
+        include: { entity: true },
+      }),
+      this.prisma.staticValue.findMany({
+        where: { signalId: reorderThresholdSignal?.id ?? '' },
+      }),
+    ]);
+
+    interface ItemRow {
+      entityId: string;
+      entityName: string;
+      entityType: string;
+      unitsQty: number | null;
+      weightQty: number | null;
+      reorderThreshold: number | null;
+      isLow: boolean;
+      lastUpdatedAt: string | null;
+      isStale: boolean;
+    }
+
+    const rowsByEntity = new Map<string, ItemRow>();
+    function ensureRow(entityId: string, entityName: string, entityType: string): ItemRow {
+      let row = rowsByEntity.get(entityId);
+      if (!row) {
+        row = {
+          entityId,
+          entityName,
+          entityType,
+          unitsQty: null,
+          weightQty: null,
+          reorderThreshold: null,
+          isLow: false,
+          lastUpdatedAt: null,
+          isStale: false,
+        };
+        rowsByEntity.set(entityId, row);
+      }
+      return row;
+    }
+
+    for (const v of unitsValues) {
+      const row = ensureRow(v.entityId, v.entity.name, v.entity.type);
+      const num = Number(v.value);
+      row.unitsQty = Number.isNaN(num) ? null : num;
+      if (!row.lastUpdatedAt || v.importedAt.toISOString() > row.lastUpdatedAt) row.lastUpdatedAt = v.importedAt.toISOString();
+    }
+    for (const v of weightValues) {
+      const row = ensureRow(v.entityId, v.entity.name, v.entity.type);
+      const num = Number(v.value);
+      row.weightQty = Number.isNaN(num) ? null : num;
+      if (!row.lastUpdatedAt || v.importedAt.toISOString() > row.lastUpdatedAt) row.lastUpdatedAt = v.importedAt.toISOString();
+    }
+
+    const thresholdByEntity = new Map(thresholdValues.map((t) => [t.entityId, Number(t.value)]));
+    const staleCutoff = Date.now() - DataService.INVENTORY_STALE_DAYS * 24 * 60 * 60 * 1000;
+    for (const row of rowsByEntity.values()) {
+      const threshold = thresholdByEntity.get(row.entityId);
+      row.reorderThreshold = threshold !== undefined && !Number.isNaN(threshold) ? threshold : null;
+      if (row.reorderThreshold !== null) {
+        // Whichever track this item is tracked on — units for packaged
+        // goods, weight for bulk ingredients — compares against the same
+        // per-entity threshold value.
+        const currentQty = row.unitsQty ?? row.weightQty;
+        row.isLow = currentQty !== null && currentQty < row.reorderThreshold;
+      }
+      row.isStale = row.lastUpdatedAt !== null && new Date(row.lastUpdatedAt).getTime() < staleCutoff;
+    }
+
+    const items = Array.from(rowsByEntity.values()).sort((a, b) => a.entityName.localeCompare(b.entityName));
+
+    const byTypeMap = new Map<string, { type: string; unitsQty: number; weightQty: number; skuCount: number }>();
+    for (const r of items) {
+      let bucket = byTypeMap.get(r.entityType);
+      if (!bucket) {
+        bucket = { type: r.entityType, unitsQty: 0, weightQty: 0, skuCount: 0 };
+        byTypeMap.set(r.entityType, bucket);
+      }
+      bucket.unitsQty += r.unitsQty ?? 0;
+      bucket.weightQty += r.weightQty ?? 0;
+      bucket.skuCount += 1;
+    }
+
+    return {
+      available: true as const,
+      stockUnitsSignalName: stockUnitsSignal?.name ?? null,
+      stockWeightSignalName: stockWeightSignal?.name ?? null,
+      unitsUnit: stockUnitsSignal?.unit ?? null,
+      weightUnit: stockWeightSignal?.unit ?? null,
+      totalSkusTracked: items.length,
+      totalUnitsInStock: stockUnitsSignal ? items.reduce((sum, r) => sum + (r.unitsQty ?? 0), 0) : null,
+      totalWeightInStock: stockWeightSignal ? items.reduce((sum, r) => sum + (r.weightQty ?? 0), 0) : null,
+      lowStockCount: items.filter((r) => r.isLow).length,
+      staleCount: items.filter((r) => r.isStale).length,
+      byType: Array.from(byTypeMap.values()).sort((a, b) => b.unitsQty + b.weightQty - (a.unitsQty + a.weightQty)),
+      items,
     };
   }
 }
