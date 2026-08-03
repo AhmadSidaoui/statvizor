@@ -14,10 +14,45 @@ import { computeNextRun } from './schedule.util';
 
 const INSERT_BATCH_SIZE = 5000;
 const STALE_RUN_MS = 10 * 60 * 1000;
-const INCREMENTAL_BUFFER_MS = 2 * 24 * 60 * 60 * 1000;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 type RunMode = 'full' | 'incremental';
 type RunStage = 'connecting' | 'fetching' | 'mapping' | 'writing' | 'queued';
+
+// A "date" bound is user-picked (a plain <input type="date">), so it's
+// validated against a strict format before being interpolated — unlike an
+// "expression" bound, which is deliberately raw SQL the source owner wrote
+// themselves, no different in trust level from the rest of `query`.
+function renderQueryBound(mode: string | null, value: string | null): string | null {
+  if (!mode || !value) return null;
+  if (mode === 'expression') return value;
+  if (mode === 'date') {
+    if (!ISO_DATE_RE.test(value)) {
+      throw new BadRequestException(`Invalid date bound "${value}" — expected YYYY-MM-DD`);
+    }
+    return `'${value}'`;
+  }
+  throw new BadRequestException(`Unknown query bound mode "${mode}"`);
+}
+
+// Substitutes {{startDate}}/{{endDate}} in a source's stored query text with
+// its configured bounds, re-rendered fresh on every run (agent-managed or
+// direct) — a source with no placeholders in its query is unaffected.
+function renderSourceQuery(source: {
+  query: string | null;
+  queryStartMode: string | null;
+  queryStartValue: string | null;
+  queryEndMode: string | null;
+  queryEndValue: string | null;
+}): string {
+  if (!source.query) return '';
+  const start = renderQueryBound(source.queryStartMode, source.queryStartValue);
+  const end = renderQueryBound(source.queryEndMode, source.queryEndValue);
+  let rendered = source.query;
+  if (start !== null) rendered = rendered.split('{{startDate}}').join(start);
+  if (end !== null) rendered = rendered.split('{{endDate}}').join(end);
+  return rendered;
+}
 
 @Injectable()
 export class SourcesService {
@@ -67,6 +102,10 @@ export class SourcesService {
           type: 'sql',
           connectionId: dto.connectionId,
           query: dto.query,
+          queryStartMode: dto.queryStartMode ?? null,
+          queryStartValue: dto.queryStartValue ?? null,
+          queryEndMode: dto.queryEndMode ?? null,
+          queryEndValue: dto.queryEndValue ?? null,
           name: dto.name,
           entityColumn: dto.entityColumn,
           entityType: dto.entityType,
@@ -167,6 +206,10 @@ export class SourcesService {
         ...(dto.type !== undefined && { type: dto.type }),
         ...(dto.connectionId !== undefined && { connectionId: dto.connectionId }),
         ...(dto.query !== undefined && { query: dto.query }),
+        ...(dto.queryStartMode !== undefined && { queryStartMode: dto.queryStartMode || null }),
+        ...(dto.queryStartValue !== undefined && { queryStartValue: dto.queryStartValue || null }),
+        ...(dto.queryEndMode !== undefined && { queryEndMode: dto.queryEndMode || null }),
+        ...(dto.queryEndValue !== undefined && { queryEndValue: dto.queryEndValue || null }),
         ...(dto.fileId !== undefined && { fileId: dto.fileId }),
         ...(dto.sheetName !== undefined && { sheetName: dto.sheetName }),
         ...(dto.headerRow !== undefined && { headerRow: dto.headerRow }),
@@ -310,18 +353,15 @@ export class SourcesService {
     rows: Record<string, unknown>[],
   ) {
     await this.setStage(source.id, 'mapping');
-    const since =
-      mode === 'incremental' && source.lastRunAt ? new Date(source.lastRunAt.getTime() - INCREMENTAL_BUFFER_MS) : null;
-    const firstRunFallback = mode === 'incremental' && !source.lastRunAt;
 
-    const result = await this.ingestRows(workspaceId, source, rows, since, () => this.setStage(source.id, 'writing'));
+    const result = await this.ingestRows(workspaceId, source, rows, () => this.setStage(source.id, 'writing'));
 
     await this.prisma.dataSource.update({
       where: { id: source.id },
       data: {
         lastRunAt: new Date(),
         lastRunStatus: 'success',
-        lastRunMessage: firstRunFallback ? `First run — imported full history. ${result.message}` : result.message,
+        lastRunMessage: result.message,
         lastRunMode: mode,
         runStage: null,
       },
@@ -353,7 +393,7 @@ export class SourcesService {
       orderBy: { runStartedAt: 'asc' },
     });
     if (!source) return { job: null };
-    return { job: { sourceId: source.id, name: source.name, query: source.query } };
+    return { job: { sourceId: source.id, name: source.name, query: renderSourceQuery(source) } };
   }
 
   async submitAgentResult(
@@ -387,7 +427,14 @@ export class SourcesService {
   private async fetchSqlRows(
     userId: string,
     workspaceId: string,
-    source: { connectionId: string | null; query: string | null },
+    source: {
+      connectionId: string | null;
+      query: string | null;
+      queryStartMode: string | null;
+      queryStartValue: string | null;
+      queryEndMode: string | null;
+      queryEndValue: string | null;
+    },
     onConnected?: () => Promise<void>,
   ): Promise<Record<string, unknown>[]> {
     if (!source.connectionId || !source.query) {
@@ -405,7 +452,7 @@ export class SourcesService {
     });
     try {
       await onConnected?.();
-      const result = await pool.request().query<Record<string, unknown>>(source.query);
+      const result = await pool.request().query<Record<string, unknown>>(renderSourceQuery(source));
       return result.recordset;
     } finally {
       await pool.close().catch(() => undefined);
@@ -438,7 +485,6 @@ export class SourcesService {
       hierarchyId: string | null;
     },
     rows: Record<string, unknown>[],
-    since: Date | null,
     onWriting?: () => Promise<void>,
   ) {
     const signalColumns = source.signalColumns as unknown as SignalColumnDto[];
@@ -454,17 +500,9 @@ export class SourcesService {
     }
 
     const isDaily = source.aggregationLevel === 'daily';
-    // DailyValue.date is a @db.Date column with no time-of-day — Postgres compares
-    // it against `since` by casting `since` down to a plain date first, which floors
-    // away its time component. If this in-JS filter didn't floor the same way, the
-    // two sides would disagree on `since`'s day and deleteMany could wipe a day of
-    // rows this filter excluded from re-insertion, permanently losing that day.
-    const sinceCutoff =
-      since && isDaily ? new Date(Date.UTC(since.getUTCFullYear(), since.getUTCMonth(), since.getUTCDate())) : since;
     const rawValueRows: { entityName: string; entityId?: string; signal: SignalColumnDto; when: Date; value: number }[] =
       [];
-    // Tracked separately from the incremental sinceCutoff skip below — this
-    // counts rows that aren't real records at all (title banners, embedded
+    // Counts rows that aren't real records at all (title banners, embedded
     // summary/total rows, blank padding rows) so a bad column mapping (e.g.
     // a "date" column that's only filled on the first row of each day) shows
     // up as a visible skip count instead of a silently tiny import.
@@ -489,7 +527,6 @@ export class SourcesService {
         skippedRows += 1;
         continue;
       }
-      if (sinceCutoff && when < sinceCutoff) continue;
       for (const sc of signalColumns) {
         const raw = row[sc.column];
         if (raw === null || raw === undefined) continue;
@@ -532,12 +569,26 @@ export class SourcesService {
     }
     const mergedRows = Array.from(merged.values());
 
+    // Overwrite only what this run actually re-supplies — never a wider,
+    // wall-clock-derived window. deleteMany's range comes from the *returned*
+    // rows' own min/max, so a query that only ever covers "today" can never
+    // wipe out yesterday's (or last year's) already-imported values just
+    // because a run happened to fire; nothing outside what's being replaced
+    // is ever touched. An empty result (e.g. the query legitimately matched
+    // nothing, or the run failed before reaching here) deletes nothing.
+    let minWhen: Date | null = null;
+    let maxWhen: Date | null = null;
+    for (const r of mergedRows) {
+      if (!minWhen || r.when < minWhen) minWhen = r.when;
+      if (!maxWhen || r.when > maxWhen) maxWhen = r.when;
+    }
+
     await onWriting?.();
     const batches = chunk(mergedRows, INSERT_BATCH_SIZE);
     if (isDaily) {
       await this.prisma.$transaction([
         this.prisma.dailyValue.deleteMany({
-          where: { sourceId: source.id, ...(sinceCutoff && { date: { gte: sinceCutoff } }) },
+          where: { sourceId: source.id, ...(minWhen && maxWhen && { date: { gte: minWhen, lte: maxWhen } }) },
         }),
         ...batches.map((batch) =>
           this.prisma.dailyValue.createMany({
@@ -554,7 +605,7 @@ export class SourcesService {
     } else {
       await this.prisma.$transaction([
         this.prisma.highFrequencyValue.deleteMany({
-          where: { sourceId: source.id, ...(since && { timestamp: { gte: since } }) },
+          where: { sourceId: source.id, ...(minWhen && maxWhen && { timestamp: { gte: minWhen, lte: maxWhen } }) },
         }),
         ...batches.map((batch) =>
           this.prisma.highFrequencyValue.createMany({
@@ -570,7 +621,10 @@ export class SourcesService {
       ]);
     }
 
-    const scopeLabel = since ? ` (incremental since ${since.toISOString().slice(0, 10)})` : '';
+    const scopeLabel =
+      minWhen && maxWhen
+        ? ` (covering ${minWhen.toISOString().slice(0, 10)} to ${maxWhen.toISOString().slice(0, 10)})`
+        : '';
     // Only worth mentioning once it's a meaningful fraction of the source —
     // a handful of blank rows in an otherwise-clean sheet isn't news.
     const skipLabel =

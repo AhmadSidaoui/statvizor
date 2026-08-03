@@ -35,6 +35,25 @@ export class UpdateSourceDto {
   @IsString()
   query?: string;
 
+  // sql-type only — optional {{startDate}}/{{endDate}} substitution for `query`.
+  // An empty string clears mode/value back to unset, same convention as the
+  // hierarchy fields below.
+  @IsOptional()
+  @IsIn(['date', 'expression', ''])
+  queryStartMode?: 'date' | 'expression' | '';
+
+  @IsOptional()
+  @IsString()
+  queryStartValue?: string;
+
+  @IsOptional()
+  @IsIn(['date', 'expression', ''])
+  queryEndMode?: 'date' | 'expression' | '';
+
+  @IsOptional()
+  @IsString()
+  queryEndValue?: string;
+
   // file-type only
   @IsOptional()
   @IsString()

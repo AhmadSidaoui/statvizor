@@ -42,12 +42,79 @@ function emptyForm(connectionId: string): CreateSourceInput {
     type: 'sql',
     connectionId,
     query: '',
+    queryStartMode: '',
+    queryStartValue: '',
+    queryEndMode: '',
+    queryEndValue: '',
     entityColumn: '',
     entityType: '',
     timestampColumn: '',
     aggregationLevel: 'daily',
     signalColumns: [{ ...EMPTY_SIGNAL_COLUMN }],
   };
+}
+
+// One bound (start or end) of the {{startDate}}/{{endDate}} query window —
+// either a fixed date the user picks, or a raw SQL expression they write
+// (e.g. "DATEADD(day, -7, GETDATE())") for a moving window. Unset until the
+// user opts in, since most queries don't need this at all.
+function QueryBoundField({
+  label,
+  placeholder,
+  mode,
+  value,
+  onModeChange,
+  onValueChange,
+}: {
+  label: string;
+  placeholder: string;
+  mode: 'date' | 'expression' | '' | undefined;
+  value: string | undefined;
+  onModeChange: (mode: 'date' | 'expression' | '') => void;
+  onValueChange: (value: string) => void;
+}) {
+  if (!mode) {
+    return (
+      <button type="button" className="btn btn-ghost" onClick={() => onModeChange('date')} style={{ fontSize: 12.5 }}>
+        + Set {label.toLowerCase()}
+      </button>
+    );
+  }
+  return (
+    <div className="field">
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <label style={{ margin: 0 }}>{label}</label>
+        <button type="button" className="btn btn-ghost" onClick={() => onModeChange('')} style={{ fontSize: 12 }}>
+          Remove
+        </button>
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+        <select
+          value={mode}
+          onChange={(e) => onModeChange(e.target.value as 'date' | 'expression')}
+          style={{ ...selectStyle, width: 150 }}
+        >
+          <option value="date">Fixed date</option>
+          <option value="expression">SQL expression</option>
+        </select>
+        {mode === 'date' ? (
+          <input
+            type="date"
+            value={value ?? ''}
+            onChange={(e) => onValueChange(e.target.value)}
+            style={{ flex: 1 }}
+          />
+        ) : (
+          <input
+            value={value ?? ''}
+            onChange={(e) => onValueChange(e.target.value)}
+            placeholder={placeholder}
+            style={{ flex: 1, fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12.5 }}
+          />
+        )}
+      </div>
+    </div>
+  );
 }
 
 function formFromUploadedFile(file: UploadedFile): CreateSourceInput {
@@ -76,6 +143,10 @@ function formFromSource(source: DataSource): CreateSourceInput {
     type: source.type === 'sql' ? 'sql' : 'file',
     connectionId: source.connectionId ?? undefined,
     query: source.query ?? '',
+    queryStartMode: source.queryStartMode ?? '',
+    queryStartValue: source.queryStartValue ?? '',
+    queryEndMode: source.queryEndMode ?? '',
+    queryEndValue: source.queryEndValue ?? '',
     fileId: source.fileId ?? undefined,
     sheetName: source.sheetName ?? undefined,
     headerRow: source.headerRow,
@@ -227,7 +298,20 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
       const cleanedSignalColumns = form.signalColumns
         .filter((sc) => sc.column && sc.signal)
         .map((sc) => ({ ...sc, unit: sc.unit || undefined }));
-      const payload = { ...form, signalColumns: cleanedSignalColumns };
+      const payload: CreateSourceInput = { ...form, signalColumns: cleanedSignalColumns };
+      // CreateSourceDto only accepts 'date'/'expression' (unlike update, ''
+      // isn't valid there — nothing to "clear" on a brand-new source), so an
+      // unset bound must be omitted rather than sent as ''.
+      if (!existingSource) {
+        if (!payload.queryStartMode) {
+          delete payload.queryStartMode;
+          delete payload.queryStartValue;
+        }
+        if (!payload.queryEndMode) {
+          delete payload.queryEndMode;
+          delete payload.queryEndValue;
+        }
+      }
       if (existingSource) {
         await api.updateSource(workspaceId, existingSource.id, payload);
       } else {
@@ -343,6 +427,29 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
                   resize: 'vertical',
                 }}
               />
+              <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 4 }}>
+                Optional: write <code>{'{{startDate}}'}</code> and/or <code>{'{{endDate}}'}</code> anywhere in the
+                query above (e.g. in a <code>WHERE</code> clause), and set what they resolve to below — re-rendered
+                fresh every run, so a moving window doesn't need to be hardcoded into the SQL text.
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                <QueryBoundField
+                  label="Start date"
+                  placeholder="e.g. DATEADD(day, -7, GETDATE())"
+                  mode={form.queryStartMode}
+                  value={form.queryStartValue}
+                  onModeChange={(m) => update('queryStartMode', m)}
+                  onValueChange={(v) => update('queryStartValue', v)}
+                />
+                <QueryBoundField
+                  label="End date"
+                  placeholder="e.g. GETDATE()"
+                  mode={form.queryEndMode}
+                  value={form.queryEndValue}
+                  onModeChange={(m) => update('queryEndMode', m)}
+                  onValueChange={(v) => update('queryEndValue', v)}
+                />
+              </div>
             </div>
           ) : (
             <div className="field">

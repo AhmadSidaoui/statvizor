@@ -315,6 +315,10 @@ export interface DataSource {
   name: string;
   type: 'sql' | 'file' | 'manual';
   query: string | null;
+  queryStartMode: 'date' | 'expression' | null;
+  queryStartValue: string | null;
+  queryEndMode: 'date' | 'expression' | null;
+  queryEndValue: string | null;
   entityColumn: string;
   entityType: string;
   timestampColumn: string | null;
@@ -356,6 +360,11 @@ export interface CreateSourceInput {
   // sql-type only
   connectionId?: string;
   query?: string;
+  // sql-type only — optional {{startDate}}/{{endDate}} substitution for `query`.
+  queryStartMode?: 'date' | 'expression' | '';
+  queryStartValue?: string;
+  queryEndMode?: 'date' | 'expression' | '';
+  queryEndValue?: string;
   // file-type only
   fileId?: string;
   sheetName?: string;

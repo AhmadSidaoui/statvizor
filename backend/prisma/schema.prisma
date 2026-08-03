@@ -239,6 +239,16 @@ model DataSource {
   name             String
   type             String    @default("sql") // "sql" | "file"
   query            String? // sql-type only
+  // Optional {{startDate}}/{{endDate}} substitution for `query` (sql-type
+  // only) — rendered fresh before every run, agent-managed or direct, so a
+  // hardcoded date in the SQL text isn't the only option. mode is "date"
+  // (queryStartValue/queryEndValue hold an ISO date, rendered as a quoted
+  // SQL literal) or "expression" (the value is raw SQL, e.g.
+  // "DATEADD(day, -7, GETDATE())", inserted verbatim).
+  queryStartMode   String? // "date" | "expression"
+  queryStartValue  String?
+  queryEndMode     String? // "date" | "expression"
+  queryEndValue    String?
   entityColumn     String
   entityType       String
   timestampColumn  String? // required unless aggregationLevel is "static"

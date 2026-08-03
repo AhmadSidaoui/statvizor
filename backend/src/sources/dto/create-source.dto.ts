@@ -43,6 +43,23 @@ export class CreateSourceDto {
   @IsString()
   query?: string;
 
+  // sql-type only — optional {{startDate}}/{{endDate}} substitution for `query`.
+  @IsOptional()
+  @IsIn(['date', 'expression'])
+  queryStartMode?: 'date' | 'expression';
+
+  @IsOptional()
+  @IsString()
+  queryStartValue?: string;
+
+  @IsOptional()
+  @IsIn(['date', 'expression'])
+  queryEndMode?: 'date' | 'expression';
+
+  @IsOptional()
+  @IsString()
+  queryEndValue?: string;
+
   // file-type only
   @IsOptional()
   @IsString()
