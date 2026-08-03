@@ -257,7 +257,6 @@ model DataSource {
   lastRunAt        DateTime?
   lastRunStatus    String? // "success" | "failed" | "running"
   lastRunMessage   String?
-  lastRunMode      String? // "full" | "incremental"
   runStage         String? // "connecting" | "fetching" | "mapping" | "writing" | "queued" (awaiting an agent) | null when idle
   runStartedAt     DateTime?
   createdAt        DateTime  @default(now())

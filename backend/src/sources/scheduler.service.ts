@@ -52,7 +52,7 @@ export class SchedulerService {
       }
 
       try {
-        await this.sourcesService.run(owner.userId, source.workspaceId, source.id, 'incremental');
+        await this.sourcesService.run(owner.userId, source.workspaceId, source.id);
       } catch (err) {
         this.logger.warn(
           `Scheduled run failed to start for source ${source.id}: ${err instanceof Error ? err.message : err}`,

@@ -327,7 +327,6 @@ export interface DataSource {
   lastRunAt: string | null;
   lastRunStatus: 'success' | 'failed' | 'running' | null;
   lastRunMessage: string | null;
-  lastRunMode: 'full' | 'incremental' | null;
   runStage: 'connecting' | 'fetching' | 'mapping' | 'writing' | 'queued' | null;
   runStartedAt: string | null;
   scheduleFrequency: 'daily' | 'weekly' | 'monthly' | null;
@@ -650,11 +649,8 @@ export const api = {
   deleteSource: (workspaceId: string, sourceId: string) =>
     request<{ deleted: boolean }>(`/workspaces/${workspaceId}/sources/${sourceId}`, { method: 'DELETE' }),
 
-  runSource: (workspaceId: string, sourceId: string, mode: 'full' | 'incremental' = 'full') =>
-    request<{ started: true }>(`/workspaces/${workspaceId}/sources/${sourceId}/run`, {
-      method: 'POST',
-      body: JSON.stringify({ mode }),
-    }),
+  runSource: (workspaceId: string, sourceId: string) =>
+    request<{ started: true }>(`/workspaces/${workspaceId}/sources/${sourceId}/run`, { method: 'POST' }),
 
   updateSourceSchedule: (workspaceId: string, sourceId: string, input: ScheduleInput) =>
     request<DataSource>(`/workspaces/${workspaceId}/sources/${sourceId}/schedule`, {

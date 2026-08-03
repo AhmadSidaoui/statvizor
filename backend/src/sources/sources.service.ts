@@ -16,7 +16,6 @@ const INSERT_BATCH_SIZE = 5000;
 const STALE_RUN_MS = 10 * 60 * 1000;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-type RunMode = 'full' | 'incremental';
 type RunStage = 'connecting' | 'fetching' | 'mapping' | 'writing' | 'queued';
 
 // A "date" bound is user-picked (a plain <input type="date">), so it's
@@ -281,7 +280,7 @@ export class SourcesService {
     await this.prisma.dataSource.update({ where: { id: sourceId }, data: { runStage: stage } });
   }
 
-  async run(userId: string, workspaceId: string, sourceId: string, mode: RunMode = 'full') {
+  async run(userId: string, workspaceId: string, sourceId: string) {
     const source = await this.findOwnedSource(userId, workspaceId, sourceId);
 
     if (source.lastRunStatus === 'running') {
@@ -290,8 +289,6 @@ export class SourcesService {
         throw new BadRequestException('A run is already in progress for this source');
       }
     }
-
-    const effectiveMode: RunMode = source.aggregationLevel === 'static' ? 'full' : mode;
 
     // An sql-type source whose connection is agent-managed never has its
     // query run by this backend process at all — it's queued instead, and a
@@ -311,15 +308,11 @@ export class SourcesService {
         runStage: isAgentManaged ? 'queued' : 'connecting',
         runStartedAt: new Date(),
         lastRunMessage: isAgentManaged ? 'Waiting for the agent to pick this up' : null,
-        // Persisted immediately (not just on completion) for the agent path,
-        // since submitAgentResult resumes this run in a later, unrelated
-        // request that has no other way to know which mode was requested.
-        ...(isAgentManaged && { lastRunMode: effectiveMode }),
       },
     });
 
     if (!isAgentManaged) {
-      this.executeRun(userId, workspaceId, source, effectiveMode).catch(() => undefined);
+      this.executeRun(userId, workspaceId, source).catch(() => undefined);
     }
 
     return { started: true as const, queued: isAgentManaged };
@@ -329,7 +322,6 @@ export class SourcesService {
     userId: string,
     workspaceId: string,
     source: Awaited<ReturnType<SourcesService['findOwnedSource']>>,
-    mode: RunMode,
   ) {
     try {
       let rows: Record<string, unknown>[];
@@ -340,16 +332,15 @@ export class SourcesService {
         rows = await this.fetchFileRows(userId, workspaceId, source);
       }
 
-      await this.finishRun(workspaceId, source, mode, rows);
+      await this.finishRun(workspaceId, source, rows);
     } catch (err) {
-      await this.failRun(source.id, mode, err);
+      await this.failRun(source.id, err);
     }
   }
 
   private async finishRun(
     workspaceId: string,
-    source: Parameters<SourcesService['ingestRows']>[1] & { id: string; lastRunAt: Date | null },
-    mode: RunMode,
+    source: Parameters<SourcesService['ingestRows']>[1] & { id: string },
     rows: Record<string, unknown>[],
   ) {
     await this.setStage(source.id, 'mapping');
@@ -362,13 +353,12 @@ export class SourcesService {
         lastRunAt: new Date(),
         lastRunStatus: 'success',
         lastRunMessage: result.message,
-        lastRunMode: mode,
         runStage: null,
       },
     });
   }
 
-  private async failRun(sourceId: string, mode: RunMode, err: unknown) {
+  private async failRun(sourceId: string, err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     // Deliberately leave runStage as whatever it was when the error hit —
     // the Workflows pipeline graph uses it to show which stage failed.
@@ -376,7 +366,7 @@ export class SourcesService {
     // sets it back to 'connecting'/'queued' at the start), so nothing goes stale.
     await this.prisma.dataSource.update({
       where: { id: sourceId },
-      data: { lastRunAt: new Date(), lastRunStatus: 'failed', lastRunMessage: message, lastRunMode: mode },
+      data: { lastRunAt: new Date(), lastRunStatus: 'failed', lastRunMessage: message },
     });
   }
 
@@ -410,16 +400,15 @@ export class SourcesService {
       throw new BadRequestException('This source is not currently awaiting an agent result');
     }
 
-    const mode: RunMode = (source.lastRunMode as RunMode | null) ?? 'full';
     if (payload.error !== undefined) {
-      await this.failRun(source.id, mode, new Error(payload.error));
+      await this.failRun(source.id, new Error(payload.error));
       return { received: true as const };
     }
 
     try {
-      await this.finishRun(source.workspaceId, source, mode, payload.rows ?? []);
+      await this.finishRun(source.workspaceId, source, payload.rows ?? []);
     } catch (err) {
-      await this.failRun(source.id, mode, err);
+      await this.failRun(source.id, err);
     }
     return { received: true as const };
   }

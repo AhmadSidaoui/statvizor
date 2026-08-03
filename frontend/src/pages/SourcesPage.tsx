@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, DataSource } from '../api/client';
 import { useWorkspace } from '../workspace/WorkspaceContext';
@@ -6,8 +6,6 @@ import { useToast } from '../components/ToastContext';
 import { SourceFormModal } from '../components/SourceFormModal';
 import { useSourceRunToasts } from '../hooks/useSourceRunToasts';
 import './DataPage.css';
-
-type RunMode = 'full' | 'incremental';
 
 const STAGES: { key: DataSource['runStage']; label: string }[] = [
   { key: 'connecting', label: 'Connecting' },
@@ -55,88 +53,12 @@ function RunProgress({ source }: { source: DataSource }) {
   );
 }
 
-function RunButton({
-  source,
-  mode,
-  onModeChange,
-  onRun,
-}: {
-  source: DataSource;
-  mode: RunMode;
-  onModeChange: (mode: RunMode) => void;
-  onRun: (mode: RunMode) => void;
-}) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    function onDocClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setMenuOpen(false);
-    }
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, [menuOpen]);
-
+function RunButton({ source, onRun }: { source: DataSource; onRun: () => void }) {
   const running = source.lastRunStatus === 'running';
-
-  if (source.aggregationLevel === 'static') {
-    return (
-      <button className="btn btn-secondary" onClick={() => onRun('full')} disabled={running}>
-        Run
-      </button>
-    );
-  }
-
-  const modeLabel = mode === 'incremental' ? 'Since last run' : 'Full history (overwrite)';
-
   return (
-    <div className="run-split-btn" ref={ref}>
-      <button
-        className="btn btn-secondary run-split-main"
-        title={`Run — ${modeLabel}`}
-        onClick={() => onRun(mode)}
-        disabled={running}
-      >
-        Run
-      </button>
-      <button
-        className="btn btn-secondary run-split-caret"
-        aria-label="Choose run mode"
-        onClick={() => setMenuOpen((v) => !v)}
-        disabled={running}
-      >
-        ▾
-      </button>
-      {menuOpen && (
-        <div className="run-split-menu">
-          <button
-            className="run-split-menu-item"
-            onClick={() => {
-              setMenuOpen(false);
-              onModeChange('incremental');
-              onRun('incremental');
-            }}
-          >
-            <div className="run-split-menu-title">Since last run</div>
-            <div className="run-split-menu-sub">
-              {source.lastRunAt ? 'Only refresh recent data' : 'No prior run — will import full history'}
-            </div>
-          </button>
-          <button
-            className="run-split-menu-item"
-            onClick={() => {
-              setMenuOpen(false);
-              onModeChange('full');
-              onRun('full');
-            }}
-          >
-            <div className="run-split-menu-title">Full history (overwrite)</div>
-            <div className="run-split-menu-sub">Re-import everything from scratch</div>
-          </button>
-        </div>
-      )}
-    </div>
+    <button className="btn btn-secondary" onClick={onRun} disabled={running}>
+      Run
+    </button>
   );
 }
 
@@ -147,7 +69,6 @@ export function SourcesPage() {
   const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
   const [editingSource, setEditingSource] = useState<DataSource | null>(null);
-  const [runModes, setRunModes] = useState<Record<string, RunMode>>({});
 
   const { data: connections = [], error: connectionsError } = useQuery({
     queryKey: ['connections', workspaceId],
@@ -185,9 +106,9 @@ export function SourcesPage() {
 
   useSourceRunToasts(sources, workspaceId);
 
-  async function handleRun(source: DataSource, mode: RunMode) {
+  async function handleRun(source: DataSource) {
     try {
-      await api.runSource(workspaceId, source.id, mode);
+      await api.runSource(workspaceId, source.id);
       queryClient.invalidateQueries({ queryKey: ['sources', workspaceId] });
     } catch (err) {
       const message = err instanceof ApiError ? err.message : 'Run failed to start';
@@ -208,10 +129,6 @@ export function SourcesPage() {
     }
     const file = files.find((f) => f.id === source.fileId);
     return file ? `${file.filename} › ${source.sheetName}` : (source.sheetName ?? '—');
-  }
-
-  function modeFor(source: DataSource): RunMode {
-    return runModes[source.id] ?? (source.lastRunAt ? 'incremental' : 'full');
   }
 
   if (!currentWorkspace) {
@@ -278,19 +195,13 @@ export function SourcesPage() {
                         title={source.lastRunMessage ?? ''}
                       >
                         {source.lastRunStatus === 'success' ? '✓' : '✕'} {new Date(source.lastRunAt).toLocaleString()}
-                        {source.lastRunMode === 'incremental' ? ' · incremental' : ''}
                       </span>
                     ) : (
                       <span className="badge badge-neutral">Never run</span>
                     )}
                   </td>
                   <td className="conn-actions">
-                    <RunButton
-                      source={source}
-                      mode={modeFor(source)}
-                      onModeChange={(mode) => setRunModes((m) => ({ ...m, [source.id]: mode }))}
-                      onRun={(mode) => handleRun(source, mode)}
-                    />
+                    <RunButton source={source} onRun={() => handleRun(source)} />
                     <button className="btn btn-secondary" onClick={() => setEditingSource(source)}>
                       Edit
                     </button>

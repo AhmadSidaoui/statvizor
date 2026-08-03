@@ -166,7 +166,7 @@ export class DataService {
   private async touchManualSource(sourceId: string, message: string) {
     await this.prisma.dataSource.update({
       where: { id: sourceId },
-      data: { lastRunAt: new Date(), lastRunStatus: 'success', lastRunMode: 'full', lastRunMessage: message },
+      data: { lastRunAt: new Date(), lastRunStatus: 'success', lastRunMessage: message },
     });
   }
 

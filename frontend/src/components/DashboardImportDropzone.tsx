@@ -84,7 +84,7 @@ export function DashboardImportDropzone({ workspaceId, sources, onImported, comp
     setRunningSourceId(source.id);
     try {
       await api.updateSource(workspaceId, source.id, { fileId: readyFile.id });
-      await api.runSource(workspaceId, source.id, 'full');
+      await api.runSource(workspaceId, source.id);
       queryClient.invalidateQueries({ queryKey: ['sources', workspaceId] });
       showToast(`Ingesting "${readyFile.filename}" with "${source.name}"'s mapping…`, 'success');
       setReadyFile(null);

@@ -216,7 +216,7 @@ export function InteractiveMappingModal({ workspaceId, file, onClose, onCreated 
       };
       const created = await api.createSource(workspaceId, payload);
       if (runAfter) {
-        await api.runSource(workspaceId, created.id, 'full');
+        await api.runSource(workspaceId, created.id);
       }
       onCreated();
     } catch (err) {

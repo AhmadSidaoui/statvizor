@@ -4,7 +4,6 @@ import { CurrentUser, AuthenticatedUser } from '../auth/current-user.decorator';
 import { SourcesService } from './sources.service';
 import { CreateSourceDto } from './dto/create-source.dto';
 import { UpdateSourceDto } from './dto/update-source.dto';
-import { RunSourceDto } from './dto/run-source.dto';
 import { UpdateScheduleDto } from './dto/update-schedule.dto';
 
 @UseGuards(JwtAuthGuard)
@@ -59,9 +58,8 @@ export class SourcesController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('workspaceId') workspaceId: string,
     @Param('sourceId') sourceId: string,
-    @Body() dto: RunSourceDto,
   ) {
-    return this.sourcesService.run(user.userId, workspaceId, sourceId, dto.mode ?? 'full');
+    return this.sourcesService.run(user.userId, workspaceId, sourceId);
   }
 
   @Patch(':sourceId/schedule')

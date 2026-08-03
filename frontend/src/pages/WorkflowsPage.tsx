@@ -70,7 +70,7 @@ export function WorkflowsPage() {
 
   async function handleRun(source: DataSource) {
     try {
-      await api.runSource(workspaceId, source.id, 'full');
+      await api.runSource(workspaceId, source.id);
       queryClient.invalidateQueries({ queryKey: ['sources', workspaceId] });
     } catch (err) {
       const message = err instanceof ApiError ? err.message : 'Run failed to start';
