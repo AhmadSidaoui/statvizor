@@ -1,5 +1,8 @@
 require('dotenv').config();
 const sql = require('mssql');
+// Node 12 (the last version officially supporting Windows 7) has no global
+// fetch - node-fetch@2 is a drop-in replacement with the same API.
+const fetch = require('node-fetch');
 
 const {
   API_BASE_URL,
@@ -41,6 +44,7 @@ async function runQuery(query) {
     options: {
       encrypt: SQL_ENCRYPT === 'true',
       trustServerCertificate: SQL_TRUST_SERVER_CERTIFICATE !== 'false',
+      enableArithAbort: true,
     },
   });
   await pool.connect();

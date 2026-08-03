@@ -147,12 +147,7 @@ function Invoke-SqlQuery($query) {
 }
 
 function Get-NextJob {
-    $wc = New-ApiClient
-    try {
-        $responseText = $wc.DownloadString("$apiBaseUrl/agent/next-job")
-    } finally {
-        $wc.Dispose()
-    }
+    $responseText = Invoke-HttpRequest 'GET' "$apiBaseUrl/agent/next-job" $null
     # A raw Dictionary<string,object>/ArrayList graph, not a PSObject - index
     # with ['key'], not .key.
     return $jsonSerializer.DeserializeObject($responseText)
@@ -160,13 +155,7 @@ function Get-NextJob {
 
 function Submit-Result($sourceId, $payload) {
     $body = $jsonSerializer.Serialize($payload)
-    $wc = New-ApiClient
-    $wc.Headers.Add('Content-Type', 'application/json')
-    try {
-        [void]$wc.UploadString("$apiBaseUrl/agent/jobs/$sourceId/result", 'POST', $body)
-    } finally {
-        $wc.Dispose()
-    }
+    Invoke-HttpRequest 'POST' "$apiBaseUrl/agent/jobs/$sourceId/result" $body | Out-Null
 }
 
 function Invoke-PollCycle {

@@ -5,6 +5,7 @@ import { CurrentUser, AuthenticatedUser } from '../auth/current-user.decorator';
 import { AdminService } from './admin.service';
 import { GrantWorkspaceDto } from './dto/grant-workspace.dto';
 import { SetUserStatusDto } from './dto/set-user-status.dto';
+import { SetEmailVerifiedDto } from './dto/set-email-verified.dto';
 
 @UseGuards(JwtAuthGuard, AdminGuard)
 @Controller('admin')
@@ -38,6 +39,15 @@ export class AdminController {
     @Body() dto: SetUserStatusDto,
   ) {
     return this.adminService.setStatus(user.userId, id, dto.status);
+  }
+
+  @Patch('users/:id/email-verified')
+  setEmailVerified(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: SetEmailVerifiedDto,
+  ) {
+    return this.adminService.setEmailVerified(user.userId, id, dto.emailVerified);
   }
 
   @Delete('users/:id')

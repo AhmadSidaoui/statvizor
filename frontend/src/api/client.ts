@@ -516,6 +516,12 @@ export const api = {
   setUserStatus: (userId: string, status: 'pending' | 'approved' | 'rejected') =>
     request<AdminUser>(`/admin/users/${userId}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
 
+  setUserEmailVerified: (userId: string, emailVerified: boolean) =>
+    request<AdminUser>(`/admin/users/${userId}/email-verified`, {
+      method: 'PATCH',
+      body: JSON.stringify({ emailVerified }),
+    }),
+
   deleteUser: (userId: string) => request<{ deleted: boolean }>(`/admin/users/${userId}`, { method: 'DELETE' }),
 
   grantWorkspaceAccess: (userId: string, workspaceId: string) =>

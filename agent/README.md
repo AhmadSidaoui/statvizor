@@ -12,19 +12,28 @@ database.
 
 ## Two versions — pick one
 
-- **`index.js`** (Node.js) — use this unless you have a reason not to.
+- **`index.js`** (Node.js) — use this. On a modern machine (Windows 10/11),
+  install the current Node.js LTS from [nodejs.org](https://nodejs.org).
+
+  **On Windows 7 specifically**, install
+  [Node.js 12.22.12](https://nodejs.org/dist/v12.22.12/node-v12.22.12-x86.msi)
+  instead — it's the last release Node officially built and tested against
+  Windows 7, and (like any modern Node) it bundles its own TLS library, so it
+  reaches the backend fine without needing any Windows security updates.
+  `package.json` already pins dependency versions (`mssql@9`, plus
+  `node-fetch` for the one thing Node 12 doesn't have built in) that work
+  on Node 12 — just run `npm install` as usual with that Node version active.
 - **`agent.ps1`** (PowerShell) — functionally identical, for a machine that
-  can't run modern Node.js (Node 18+ doesn't support Windows 7/8/8.1). Needs
-  only PowerShell 2.0+ and .NET Framework 4.5+, both already on any
-  reasonably-current Windows 7 machine — no Node, no `npm install`, nothing
-  else to install. Reads the same `.env` file.
-
-  On an old, never-patched Windows 7 install, TLS 1.2 connections can fail
-  even with .NET Framework 4.5+ present — see Troubleshooting below.
-
-  Run it with `powershell.exe -ExecutionPolicy Bypass -File agent.ps1`, and
-  point Task Scheduler's Action at `powershell.exe` with those same arguments
-  instead of `node.exe`/`index.js`.
+  can't run Node.js at all. Only reach for this if Node 12 genuinely isn't
+  an option: getting PowerShell 2.0 to make a modern HTTPS connection on a
+  Windows 7 install that's never had any updates tends to hit one missing
+  OS component after another (TLS cipher suites, the C++ runtime, Windows
+  API sets) — Node.js 12's official Windows build was tested against Windows
+  7 as a whole and doesn't have these gaps. Needs PowerShell 2.0+ and .NET
+  Framework 4.5+; run it with
+  `powershell.exe -ExecutionPolicy Bypass -File agent.ps1`, and point Task
+  Scheduler's Action at `powershell.exe` with those same arguments instead
+  of `node.exe`/`index.js`.
 
 ## How it works
 
@@ -44,8 +53,10 @@ pages. This script only executes what the platform already decided is due.
 1. Put this `agent` folder on a machine that's on the same network as your
    SQL Server (the POS machine itself, or a small always-on PC near it works
    well).
-2. Install [Node.js](https://nodejs.org) (18 or newer) on that machine if it
-   isn't already there.
+2. Install Node.js on that machine if it isn't already there — the current
+   LTS from [nodejs.org](https://nodejs.org) on Windows 10/11, or
+   [Node.js 12.22.12](https://nodejs.org/dist/v12.22.12/node-v12.22.12-x86.msi)
+   specifically on Windows 7 (see "Two versions" above for why).
 3. Install dependencies:
    ```
    npm install
@@ -89,21 +100,10 @@ Any of these work — pick whichever you're already comfortable with.
 - **`401`/`404` from the backend**: the token in `.env` doesn't match a
   live agent-mode connection — regenerate it from the Connections page and
   update `.env`.
-- **(PowerShell version) `The underlying connection was closed: An
-  unexpected error occurred on a send`**: the OS itself can't negotiate a
-  TLS 1.2 cipher suite the backend accepts — common on a Windows 7 machine
-  that's never had Windows Update's 2015 security rollups applied, even with
-  a recent .NET Framework installed (.NET relies on the OS's own TLS
-  component, Schannel, for the actual handshake). Fix: install
-  **KB3042058** from the
-  [Microsoft Update Catalog](https://www.catalog.update.microsoft.com/Search.aspx?q=KB3042058)
-  — search for "Security Update for Windows 7 (KB3042058)" (pick the
-  x86/32-bit or x64 entry matching the machine), download the `.msu`, and
-  install it. Installing a `.msu` requires the Windows Update service
-  (`wuauserv`) to be running — if it's disabled, temporarily set it to
-  Manual and start it (`services.msc`, or `sc config wuauserv start=
-  demand` then `net start wuauserv`), install the update, reboot, and
-  disable the service again afterward if you'd prefer it off.
+- **`npm install` fails, or the agent won't start, on Windows 7**: double
+  check `node --version` reports `v12.22.12` specifically — a newer Node
+  won't run on Windows 7 at all, and an older one may not have the TLS
+  support this needs.
 - **SQL connection errors**: these show up as the source's "failed" message
   on the platform (the agent reports them back rather than failing silently)
   — check `SQL_HOST`/`SQL_PORT`/credentials in `.env` against what actually

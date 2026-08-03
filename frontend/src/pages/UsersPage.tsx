@@ -64,6 +64,16 @@ export function UsersPage() {
     }
   }
 
+  async function handleEmailVerifiedChange(id: string, email: string, emailVerified: boolean) {
+    try {
+      await api.setUserEmailVerified(id, emailVerified);
+      invalidate();
+      showToast(emailVerified ? `Marked ${email}'s email as verified.` : `Marked ${email}'s email as unverified.`, 'success');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Could not update email verification', 'error');
+    }
+  }
+
   async function handleDelete(id: string, email: string) {
     if (!confirm(`Delete ${email}'s account? This also removes their workspace access.`)) return;
     try {
@@ -187,8 +197,19 @@ export function UsersPage() {
                           }`}
                         >
                           {u.status}
-                          {!u.emailVerified ? ' · unverified' : ''}
                         </span>
+                        {isSelf ? (
+                          !u.emailVerified && <span className="badge badge-neutral">unverified</span>
+                        ) : (
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
+                            <input
+                              type="checkbox"
+                              checked={u.emailVerified}
+                              onChange={(e) => handleEmailVerifiedChange(u.id, u.email, e.target.checked)}
+                            />
+                            Email verified
+                          </label>
+                        )}
                         {!isSelf && (
                           <select
                             aria-label={`Change status for ${u.email}`}

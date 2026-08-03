@@ -83,6 +83,18 @@ export class AdminService {
     });
   }
 
+  async setEmailVerified(callingUserId: string, targetId: string, emailVerified: boolean) {
+    this.assertNotSelf(callingUserId, targetId);
+    await this.findUserOrThrow(targetId);
+    return this.prisma.user.update({
+      where: { id: targetId },
+      // Manually flipping this bypasses the verification-link flow entirely,
+      // so clear any outstanding token — it should no longer be usable.
+      data: { emailVerified, ...(emailVerified ? { verificationToken: null, verificationTokenExpiresAt: null } : {}) },
+      select: this.publicUserSelect,
+    });
+  }
+
   async remove(callingUserId: string, targetId: string) {
     this.assertNotSelf(callingUserId, targetId);
     await this.findUserOrThrow(targetId);
