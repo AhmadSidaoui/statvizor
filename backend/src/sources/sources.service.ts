@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -558,13 +559,15 @@ export class SourcesService {
     }
     const mergedRows = Array.from(merged.values());
 
-    // Overwrite only what this run actually re-supplies — never a wider,
-    // wall-clock-derived window. deleteMany's range comes from the *returned*
-    // rows' own min/max, so a query that only ever covers "today" can never
-    // wipe out yesterday's (or last year's) already-imported values just
-    // because a run happened to fire; nothing outside what's being replaced
-    // is ever touched. An empty result (e.g. the query legitimately matched
-    // nothing, or the run failed before reaching here) deletes nothing.
+    // Overwrite exactly what this run re-supplies — the same entity + signal
+    // + timestamp as an existing row — and never anything else. This is a
+    // true per-row upsert (INSERT ... ON CONFLICT DO UPDATE) on DailyValue/
+    // HighFrequencyValue's own (entityId, signalId, date|timestamp) unique
+    // constraint, not a delete-a-range-then-insert: a query that only ever
+    // covers "today" can never touch yesterday's value for some other
+    // entity, and even within a date range it returns, an entity the query
+    // happens to omit keeps whatever value it already had — nothing is ever
+    // deleted, only ever replaced key-for-key.
     let minWhen: Date | null = null;
     let maxWhen: Date | null = null;
     for (const r of mergedRows) {
@@ -574,40 +577,21 @@ export class SourcesService {
 
     await onWriting?.();
     const batches = chunk(mergedRows, INSERT_BATCH_SIZE);
-    if (isDaily) {
-      await this.prisma.$transaction([
-        this.prisma.dailyValue.deleteMany({
-          where: { sourceId: source.id, ...(minWhen && maxWhen && { date: { gte: minWhen, lte: maxWhen } }) },
-        }),
-        ...batches.map((batch) =>
-          this.prisma.dailyValue.createMany({
-            data: batch.map((r) => ({
-              entityId: r.entityId,
-              signalId: r.signalId,
-              date: r.when,
-              value: r.value,
-              sourceId: source.id,
-            })),
-          }),
+    const timeColumn = isDaily ? 'date' : 'timestamp';
+    const table = isDaily ? 'DailyValue' : 'HighFrequencyValue';
+    for (const batch of batches) {
+      if (batch.length === 0) continue;
+      const valuesSql = Prisma.join(
+        batch.map(
+          (r) => Prisma.sql`(${randomUUID()}, ${r.when}, ${r.value}, now(), ${r.entityId}, ${r.signalId}, ${source.id})`,
         ),
-      ]);
-    } else {
-      await this.prisma.$transaction([
-        this.prisma.highFrequencyValue.deleteMany({
-          where: { sourceId: source.id, ...(minWhen && maxWhen && { timestamp: { gte: minWhen, lte: maxWhen } }) },
-        }),
-        ...batches.map((batch) =>
-          this.prisma.highFrequencyValue.createMany({
-            data: batch.map((r) => ({
-              entityId: r.entityId,
-              signalId: r.signalId,
-              timestamp: r.when,
-              value: r.value,
-              sourceId: source.id,
-            })),
-          }),
-        ),
-      ]);
+      );
+      await this.prisma.$executeRaw`
+        INSERT INTO "${Prisma.raw(table)}" (id, "${Prisma.raw(timeColumn)}", value, "importedAt", "entityId", "signalId", "sourceId")
+        VALUES ${valuesSql}
+        ON CONFLICT ("entityId", "signalId", "${Prisma.raw(timeColumn)}")
+        DO UPDATE SET value = EXCLUDED.value, "sourceId" = EXCLUDED."sourceId", "importedAt" = EXCLUDED."importedAt"
+      `;
     }
 
     const scopeLabel =

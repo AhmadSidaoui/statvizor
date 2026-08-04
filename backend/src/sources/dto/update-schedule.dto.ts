@@ -4,8 +4,8 @@ export class UpdateScheduleDto {
   // Explicit null clears the schedule; omitted means "not provided" (rejected
   // by the service, since there's nothing sensible to do with a partial update).
   @IsOptional()
-  @IsIn(['daily', 'weekly', 'monthly'])
-  frequency?: 'daily' | 'weekly' | 'monthly' | null;
+  @IsIn(['every_10_minutes', 'every_30_minutes', 'hourly', 'daily', 'weekly', 'monthly'])
+  frequency?: 'every_10_minutes' | 'every_30_minutes' | 'hourly' | 'daily' | 'weekly' | 'monthly' | null;
 
   @IsOptional()
   @IsInt()

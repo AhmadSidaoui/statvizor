@@ -1,4 +1,10 @@
-export type ScheduleFrequency = 'daily' | 'weekly' | 'monthly';
+export type ScheduleFrequency = 'every_10_minutes' | 'every_30_minutes' | 'hourly' | 'daily' | 'weekly' | 'monthly';
+
+const INTERVAL_MS: Partial<Record<ScheduleFrequency, number>> = {
+  every_10_minutes: 10 * 60 * 1000,
+  every_30_minutes: 30 * 60 * 1000,
+  hourly: 60 * 60 * 1000,
+};
 
 // All computation is in UTC so it's independent of server/browser timezone —
 // the hour the user picks is treated as a UTC hour.
@@ -9,6 +15,15 @@ export function computeNextRun(
   dayOfMonth: number | null,
   from: Date,
 ): Date {
+  const stepMs = INTERVAL_MS[frequency];
+  if (stepMs) {
+    // Aligned to clean clock boundaries (e.g. :00/:10/:20/:30/:40/:50, on
+    // the hour for "hourly") rather than "from + interval" — the schedule
+    // reads predictably no matter when it was set up or last edited, and
+    // matches how a user reasons about "every 10 minutes".
+    return new Date((Math.floor(from.getTime() / stepMs) + 1) * stepMs);
+  }
+
   const next = new Date(from);
   next.setUTCHours(hour, 0, 0, 0);
 

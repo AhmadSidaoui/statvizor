@@ -329,7 +329,7 @@ export interface DataSource {
   lastRunMessage: string | null;
   runStage: 'connecting' | 'fetching' | 'mapping' | 'writing' | 'queued' | null;
   runStartedAt: string | null;
-  scheduleFrequency: 'daily' | 'weekly' | 'monthly' | null;
+  scheduleFrequency: 'every_10_minutes' | 'every_30_minutes' | 'hourly' | 'daily' | 'weekly' | 'monthly' | null;
   scheduleHour: number | null;
   scheduleDayOfWeek: number | null;
   scheduleDayOfMonth: number | null;
@@ -347,7 +347,7 @@ export interface DataSource {
 }
 
 export interface ScheduleInput {
-  frequency: 'daily' | 'weekly' | 'monthly' | null;
+  frequency: 'every_10_minutes' | 'every_30_minutes' | 'hourly' | 'daily' | 'weekly' | 'monthly' | null;
   hour?: number;
   dayOfWeek?: number;
   dayOfMonth?: number;

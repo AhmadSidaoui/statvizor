@@ -5,7 +5,11 @@ import './ConnectionFormModal.css';
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => h);
 
-type UiFrequency = 'none' | 'daily' | 'weekly' | 'monthly';
+type UiFrequency = 'none' | 'every_10_minutes' | 'every_30_minutes' | 'hourly' | 'daily' | 'weekly' | 'monthly';
+
+// These three fire on a fixed clock interval (e.g. every 10 minutes) — no
+// time-of-day or day-of-week/month to pick, unlike daily/weekly/monthly.
+const INTERVAL_FREQUENCIES: UiFrequency[] = ['every_10_minutes', 'every_30_minutes', 'hourly'];
 
 interface Props {
   workspaceId: string;
@@ -65,13 +69,16 @@ export function ScheduleModal({ workspaceId, source, onClose, onSaved }: Props) 
               onChange={(e) => setFrequency(e.target.value as UiFrequency)}
             >
               <option value="none">Not scheduled</option>
+              <option value="every_10_minutes">Every 10 minutes</option>
+              <option value="every_30_minutes">Every 30 minutes</option>
+              <option value="hourly">Hourly</option>
               <option value="daily">Daily</option>
               <option value="weekly">Weekly</option>
               <option value="monthly">Monthly</option>
             </select>
           </div>
 
-          {frequency !== 'none' && (
+          {frequency !== 'none' && !INTERVAL_FREQUENCIES.includes(frequency) && (
             <div className="modal-grid" style={{ marginTop: 12 }}>
               {frequency === 'weekly' && (
                 <div className="field">
@@ -133,6 +140,12 @@ export function ScheduleModal({ workspaceId, source, onClose, onSaved }: Props) 
           {frequency === 'monthly' && (
             <p style={{ marginTop: 8, fontSize: 12, color: 'var(--color-text-muted)' }}>
               Capped at day 28 so it lands every month, including February.
+            </p>
+          )}
+
+          {INTERVAL_FREQUENCIES.includes(frequency) && (
+            <p style={{ marginTop: 8, fontSize: 12, color: 'var(--color-text-muted)' }}>
+              Runs on the clock, not from when you save this — e.g. every 10 minutes fires at :00, :10, :20, and so on.
             </p>
           )}
 
