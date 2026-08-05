@@ -613,9 +613,7 @@ export class SourcesService {
   }
 
   // Static facts have no time dimension: one current value per entity+signal,
-  // replaced wholesale on each run (same delete-and-reinsert pattern as
-  // daily/high_frequency), and the value is stored as text since it may be
-  // numeric ("2.50") or not ("Beverages").
+  // stored as text since it may be numeric ("2.50") or not ("Beverages").
   private async ingestStaticRows(
     source: { id: string; entityColumn: string; signalColumns: Prisma.JsonValue },
     rows: Record<string, unknown>[],
@@ -628,7 +626,7 @@ export class SourcesService {
     // StaticValue is unique on (entityId, signalId) — no date to disambiguate repeats
     // the way DailyValue/HighFrequencyValue have. A sheet/query can easily list the
     // same entity more than once, so dedupe here (last row wins) before inserting,
-    // otherwise createMany fails outright on the very first duplicate pair.
+    // otherwise the upsert below fails outright on the very first duplicate pair.
     const staticRowsByKey = new Map<string, { entityId: string; signalId: string; value: string }>();
     for (const row of rows) {
       const entityId = entityMap.get(String(row[source.entityColumn]));
@@ -643,20 +641,24 @@ export class SourcesService {
     const staticRows = Array.from(staticRowsByKey.values());
 
     await onWriting?.();
+    // Same true per-key upsert as daily/high-frequency values (see the
+    // comment above that INSERT ... ON CONFLICT) — overwrite exactly the
+    // entity+signal pairs this run re-supplies, and never anything else. An
+    // entity/signal this run's rows happen to omit keeps whatever static
+    // value it already had; nothing is ever deleted wholesale.
     const batches = chunk(staticRows, INSERT_BATCH_SIZE);
-    await this.prisma.$transaction([
-      this.prisma.staticValue.deleteMany({ where: { sourceId: source.id } }),
-      ...batches.map((batch) =>
-        this.prisma.staticValue.createMany({
-          data: batch.map((r) => ({
-            entityId: r.entityId,
-            signalId: r.signalId,
-            value: r.value,
-            sourceId: source.id,
-          })),
-        }),
-      ),
-    ]);
+    for (const batch of batches) {
+      if (batch.length === 0) continue;
+      const valuesSql = Prisma.join(
+        batch.map((r) => Prisma.sql`(${randomUUID()}, ${r.value}, now(), ${r.entityId}, ${r.signalId}, ${source.id})`),
+      );
+      await this.prisma.$executeRaw`
+        INSERT INTO "StaticValue" (id, value, "importedAt", "entityId", "signalId", "sourceId")
+        VALUES ${valuesSql}
+        ON CONFLICT ("entityId", "signalId")
+        DO UPDATE SET value = EXCLUDED.value, "sourceId" = EXCLUDED."sourceId", "importedAt" = EXCLUDED."importedAt"
+      `;
+    }
 
     return {
       imported: staticRows.length,
