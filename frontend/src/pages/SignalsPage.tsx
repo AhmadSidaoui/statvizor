@@ -5,7 +5,11 @@ import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useToast } from '../components/ToastContext';
 import { SignalFormModal } from '../components/SignalFormModal';
 import { Sparkline } from '../components/Sparkline';
+import { rowFlashClass } from '../components/RowStatus';
+import { LogoLoader } from '../components/LogoLoader';
 import './DataPage.css';
+
+const FLASH_MS = 1600;
 
 function valueCount(signal: Signal) {
   return signal._count.dailyValues + signal._count.highFrequencyValues + signal._count.staticValues;
@@ -43,6 +47,7 @@ export function SignalsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editUnit, setEditUnit] = useState('');
   const [savingUnit, setSavingUnit] = useState(false);
+  const [flashId, setFlashId] = useState<string | null>(null);
 
   const {
     data: signals = [],
@@ -78,6 +83,8 @@ export function SignalsPage() {
       invalidateSignals();
       cancelEditUnit();
       showToast(`Updated unit for "${signal.name}".`, 'success');
+      setFlashId(signal.id);
+      setTimeout(() => setFlashId(null), FLASH_MS);
     } catch (err) {
       setMutationError(err instanceof ApiError ? err.message : 'Could not update unit');
     } finally {
@@ -117,7 +124,7 @@ export function SignalsPage() {
 
       <div className="card connections-card">
         {loading ? (
-          <div className="empty-state loading-pulse">Loading signals…</div>
+          <LogoLoader label="Loading signals…" />
         ) : signals.length === 0 ? (
           <div className="empty-state">
             <p>No signals yet.</p>
@@ -139,7 +146,7 @@ export function SignalsPage() {
             </thead>
             <tbody>
               {signals.map((signal) => (
-                <tr key={signal.id}>
+                <tr key={signal.id} className={flashId === signal.id ? rowFlashClass('saved') : undefined}>
                   <td className="conn-name">{signal.name}</td>
                   <td>
                     {editingId === signal.id ? (

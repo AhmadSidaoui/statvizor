@@ -7,6 +7,7 @@ import { useToast } from '../components/ToastContext';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { RevenueDonut } from '../components/RevenueDonut';
 import { KpiTile } from '../components/KpiTile';
+import { LogoLoader } from '../components/LogoLoader';
 import './DashboardPage.css';
 import './InventoryDashboard.css';
 
@@ -183,7 +184,9 @@ export function InventoryDashboard() {
       {error && <div className="banner banner-error">{error}</div>}
 
       {isLoading ? (
-        <div className="card empty-state loading-pulse">Loading…</div>
+        <div className="card">
+          <LogoLoader />
+        </div>
       ) : !summary?.available ? (
         <div className="card inventory-setup-card">
           <div className="empty-state">

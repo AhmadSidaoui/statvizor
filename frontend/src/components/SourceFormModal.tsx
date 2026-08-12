@@ -24,9 +24,13 @@ interface Props {
   onSaved: () => void;
 }
 
-type SourceType = 'sql' | 'file';
+type SourceType = 'sql' | 'file' | 'formula';
 
 const EMPTY_SIGNAL_COLUMN: SignalColumnInput = { column: '', signal: '', unit: '' };
+// Formula sources always write to exactly one target signal — 'result' is a
+// fixed internal column name, never shown to the user (there's no real query
+// column to name it after, unlike sql/file sources).
+const FORMULA_RESULT_COLUMN = 'result';
 
 const selectStyle = {
   border: '1px solid var(--color-border)',
@@ -51,6 +55,20 @@ function emptyForm(connectionId: string): CreateSourceInput {
     timestampColumn: '',
     aggregationLevel: 'daily',
     signalColumns: [{ ...EMPTY_SIGNAL_COLUMN }],
+  };
+}
+
+function emptyFormulaForm(): CreateSourceInput {
+  return {
+    name: '',
+    type: 'formula',
+    formula: '',
+    entityType: '',
+    // Only DailyValue lookups are supported today — signal() reads a date's
+    // value, and high-frequency/static signals don't have one "the" value
+    // per date the same way.
+    aggregationLevel: 'daily',
+    signalColumns: [{ column: FORMULA_RESULT_COLUMN, signal: '' }],
   };
 }
 
@@ -139,8 +157,8 @@ function formFromSource(source: DataSource): CreateSourceInput {
   return {
     name: source.name,
     // Manual-entry sources are a synthetic internal bookkeeping row, never
-    // editable through this form — this modal only ever opens for sql/file.
-    type: source.type === 'sql' ? 'sql' : 'file',
+    // editable through this form — this modal only ever opens for sql/file/formula.
+    type: source.type === 'sql' || source.type === 'formula' ? source.type : 'file',
     connectionId: source.connectionId ?? undefined,
     query: source.query ?? '',
     queryStartMode: source.queryStartMode ?? '',
@@ -150,6 +168,7 @@ function formFromSource(source: DataSource): CreateSourceInput {
     fileId: source.fileId ?? undefined,
     sheetName: source.sheetName ?? undefined,
     headerRow: source.headerRow,
+    formula: source.formula ?? '',
     entityColumn: source.entityColumn,
     entityType: source.entityType,
     timestampColumn: source.timestampColumn ?? '',
@@ -163,7 +182,11 @@ function formFromSource(source: DataSource): CreateSourceInput {
 
 export function SourceFormModal({ workspaceId, connections, existingSource, prefilledFile, onClose, onSaved }: Props) {
   const [sourceType, setSourceType] = useState<SourceType>(
-    existingSource?.type === 'sql' ? 'sql' : existingSource || prefilledFile ? 'file' : 'sql',
+    existingSource?.type === 'sql' || existingSource?.type === 'formula'
+      ? existingSource.type
+      : existingSource || prefilledFile
+        ? 'file'
+        : 'sql',
   );
   const [form, setForm] = useState<CreateSourceInput>(() => {
     if (existingSource) return formFromSource(existingSource);
@@ -229,7 +252,16 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
 
   function switchType(type: SourceType) {
     setSourceType(type);
-    update('type', type);
+    if (type === 'formula') {
+      // Formula and sql/file forms share little beyond name/entityType —
+      // swap in a clean formula form rather than dragging along stale
+      // query/file/column state a formula source never uses.
+      setForm((f) => ({ ...emptyFormulaForm(), name: f.name, entityType: f.entityType }));
+    } else if (sourceType === 'formula') {
+      setForm((f) => ({ ...emptyForm(connections[0]?.id ?? ''), type, name: f.name, entityType: f.entityType }));
+    } else {
+      update('type', type);
+    }
   }
 
   async function handleFileSelected(e: ChangeEvent<HTMLInputElement>) {
@@ -341,7 +373,9 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
   const canSubmit =
     (sourceType === 'sql'
       ? Boolean(form.query)
-      : Boolean(uploadedFile && selectedSheetName) || Boolean(existingSource && form.fileId && form.sheetName)) &&
+      : sourceType === 'formula'
+        ? Boolean(form.formula && form.entityType && form.signalColumns[0]?.signal)
+        : Boolean(uploadedFile && selectedSheetName) || Boolean(existingSource && form.fileId && form.sheetName)) &&
     hierarchyMappingComplete;
 
   return (
@@ -371,6 +405,13 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
               onClick={() => switchType('file')}
             >
               Excel Upload
+            </button>
+            <button
+              type="button"
+              className={sourceType === 'formula' ? 'btn btn-primary' : 'btn btn-secondary'}
+              onClick={() => switchType('formula')}
+            >
+              Formula
             </button>
           </div>
           <div />
@@ -451,6 +492,32 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
                 />
               </div>
             </div>
+          ) : sourceType === 'formula' ? (
+            <div className="field">
+              <label htmlFor="source-formula">Formula</label>
+              <textarea
+                id="source-formula"
+                required
+                rows={4}
+                value={form.formula ?? ''}
+                onChange={(e) => update('formula', e.target.value)}
+                placeholder="signal('quantity') * signal('unit_price')"
+                style={{
+                  width: '100%',
+                  fontFamily: 'ui-monospace, Consolas, monospace',
+                  fontSize: 12.5,
+                  border: '1px solid var(--color-border)',
+                  borderRadius: 6,
+                  padding: '9px 11px',
+                  resize: 'vertical',
+                }}
+              />
+              <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 4 }}>
+                Reference other signals with <code>signal('code')</code> — evaluated once per entity, on every date
+                where <em>all</em> referenced signals have a value. An entity/date missing one is skipped, not
+                errored. Basic arithmetic only: <code>+ - * / ( )</code> and <code>Math</code>.
+              </div>
+            </div>
           ) : (
             <div className="field">
               <label htmlFor="source-file">Excel file (.xlsx)</label>
@@ -522,59 +589,15 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
           )}
 
           <div className="modal-grid">
-            <div className="field">
-              <label htmlFor="entity-column">Entity column</label>
-              {sourceType === 'file' && fileColumns.length > 0 ? (
-                <select
-                  id="entity-column"
-                  required
-                  value={form.entityColumn}
-                  onChange={(e) => update('entityColumn', e.target.value)}
-                  style={selectStyle}
-                >
-                  <option value="" disabled>
-                    Choose a column…
-                  </option>
-                  {fileColumns.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  id="entity-column"
-                  required
-                  value={form.entityColumn}
-                  onChange={(e) => update('entityColumn', e.target.value)}
-                  placeholder="e.g. item"
-                />
-              )}
-            </div>
-            <div className="field">
-              <label htmlFor="entity-type">Entity type</label>
-              <input
-                id="entity-type"
-                required
-                value={form.entityType}
-                onChange={(e) => update('entityType', e.target.value)}
-                placeholder="e.g. Product"
-              />
-            </div>
-          </div>
-
-          <div className="modal-grid">
-            {form.aggregationLevel === 'static' ? (
-              <div />
-            ) : (
+            {sourceType !== 'formula' && (
               <div className="field">
-                <label htmlFor="timestamp-column">Timestamp column</label>
+                <label htmlFor="entity-column">Entity column</label>
                 {sourceType === 'file' && fileColumns.length > 0 ? (
                   <select
-                    id="timestamp-column"
+                    id="entity-column"
                     required
-                    value={form.timestampColumn}
-                    onChange={(e) => update('timestampColumn', e.target.value)}
+                    value={form.entityColumn}
+                    onChange={(e) => update('entityColumn', e.target.value)}
                     style={selectStyle}
                   >
                     <option value="" disabled>
@@ -588,30 +611,95 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
                   </select>
                 ) : (
                   <input
-                    id="timestamp-column"
+                    id="entity-column"
                     required
-                    value={form.timestampColumn ?? ''}
-                    onChange={(e) => update('timestampColumn', e.target.value)}
-                    placeholder="e.g. sales_date"
+                    value={form.entityColumn}
+                    onChange={(e) => update('entityColumn', e.target.value)}
+                    placeholder="e.g. item"
                   />
                 )}
               </div>
             )}
             <div className="field">
-              <label htmlFor="aggregation-level">Aggregation level</label>
-              <select
-                id="aggregation-level"
-                value={form.aggregationLevel}
-                onChange={(e) => updateAggregationLevel(e.target.value as 'daily' | 'high_frequency' | 'static')}
-                style={selectStyle}
-              >
-                <option value="daily">Daily (or coarser)</option>
-                <option value="high_frequency">High-frequency (sub-day)</option>
-                <option value="static">Static (no time dimension)</option>
-              </select>
+              <label htmlFor="entity-type">Entity type</label>
+              <input
+                id="entity-type"
+                required
+                value={form.entityType}
+                onChange={(e) => update('entityType', e.target.value)}
+                placeholder="e.g. Product"
+              />
+              {sourceType === 'formula' && (
+                <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 4 }}>
+                  Only entities of this type are considered when evaluating the formula.
+                </div>
+              )}
             </div>
           </div>
 
+          {sourceType !== 'formula' && (
+            <div className="modal-grid">
+              {form.aggregationLevel === 'static' ? (
+                <div />
+              ) : (
+                <div className="field">
+                  <label htmlFor="timestamp-column">Timestamp column</label>
+                  {sourceType === 'file' && fileColumns.length > 0 ? (
+                    <select
+                      id="timestamp-column"
+                      required
+                      value={form.timestampColumn}
+                      onChange={(e) => update('timestampColumn', e.target.value)}
+                      style={selectStyle}
+                    >
+                      <option value="" disabled>
+                        Choose a column…
+                      </option>
+                      {fileColumns.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="timestamp-column"
+                      required
+                      value={form.timestampColumn ?? ''}
+                      onChange={(e) => update('timestampColumn', e.target.value)}
+                      placeholder="e.g. sales_date"
+                    />
+                  )}
+                </div>
+              )}
+              <div className="field">
+                <label htmlFor="aggregation-level">Aggregation level</label>
+                <select
+                  id="aggregation-level"
+                  value={form.aggregationLevel}
+                  onChange={(e) => updateAggregationLevel(e.target.value as 'daily' | 'high_frequency' | 'static')}
+                  style={selectStyle}
+                >
+                  <option value="daily">Daily (or coarser)</option>
+                  <option value="high_frequency">High-frequency (sub-day)</option>
+                  <option value="static">Static (no time dimension)</option>
+                </select>
+              </div>
+            </div>
+          )}
+
+          {sourceType === 'formula' ? (
+            <div className="field">
+              <label htmlFor="target-signal">Target signal (overwritten with the formula's result)</label>
+              <input
+                id="target-signal"
+                required
+                value={form.signalColumns[0]?.signal ?? ''}
+                onChange={(e) => updateSignalColumn(0, { column: FORMULA_RESULT_COLUMN, signal: e.target.value })}
+                placeholder="e.g. sales_amount"
+              />
+            </div>
+          ) : (
           <div className="field">
             <label>Signal columns (value columns to store)</label>
             {form.signalColumns.map((sc, i) => (
@@ -665,7 +753,9 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
               + Add signal column
             </button>
           </div>
+          )}
 
+          {sourceType !== 'formula' && (
           <div className="field">
             {!hierarchyMappingOn ? (
               <button type="button" className="btn btn-ghost" onClick={() => setHierarchyMappingOn(true)}>
@@ -781,6 +871,7 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
               </>
             )}
           </div>
+          )}
 
           <div className="modal-actions">
             <div />

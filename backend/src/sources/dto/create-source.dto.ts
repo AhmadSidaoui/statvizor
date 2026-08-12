@@ -31,8 +31,8 @@ export class CreateSourceDto {
   @MinLength(1)
   name: string;
 
-  @IsIn(['sql', 'file'])
-  type: 'sql' | 'file';
+  @IsIn(['sql', 'file', 'formula'])
+  type: 'sql' | 'file' | 'formula';
 
   // sql-type only
   @IsOptional()
@@ -42,6 +42,12 @@ export class CreateSourceDto {
   @IsOptional()
   @IsString()
   query?: string;
+
+  // formula-type only — e.g. "signal('quantity') * signal('unit_price')"
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  formula?: string;
 
   // sql-type only — optional {{startDate}}/{{endDate}} substitution for `query`.
   @IsOptional()
@@ -75,17 +81,23 @@ export class CreateSourceDto {
   @Min(0)
   headerRow?: number;
 
+  // Not applicable to formula-type sources — their rows are computed, not
+  // read from a column, so the service fills this in with a fixed constant.
+  @IsOptional()
+  @ValidateIf((o) => o.type !== 'formula')
   @IsString()
   @MinLength(1)
-  entityColumn: string;
+  entityColumn?: string;
 
   @IsString()
   @MinLength(1)
   entityType: string;
 
-  // Required unless aggregationLevel is "static" (static facts have no time dimension).
+  // Required unless aggregationLevel is "static" (static facts have no time
+  // dimension) or type is "formula" (its timestamp comes from the referenced
+  // signals' own dates, not a column).
   @IsOptional()
-  @ValidateIf((o) => o.aggregationLevel !== 'static')
+  @ValidateIf((o) => o.aggregationLevel !== 'static' && o.type !== 'formula')
   @IsString()
   @MinLength(1)
   timestampColumn?: string;

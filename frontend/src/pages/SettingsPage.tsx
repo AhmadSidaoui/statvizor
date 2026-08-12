@@ -6,8 +6,11 @@ import { useToast } from '../components/ToastContext';
 import { formatBytes } from '../utils/format';
 import { ImageCropModal } from '../components/ImageCropModal';
 import { LogoMark } from '../components/Logo';
+import { LogoLoader } from '../components/LogoLoader';
 import './DataPage.css';
 import './SettingsPage.css';
+
+const REMOVE_TRANSITION_MS = 300;
 
 function WorkspaceLogoSection({ workspaceId, workspaceName }: { workspaceId: string; workspaceName: string }) {
   const { currentWorkspace, refresh } = useWorkspace();
@@ -93,6 +96,7 @@ function StorageSection({ workspaceId }: { workspaceId: string }) {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
   const { data: files = [], isLoading: filesLoading } = useQuery({
     queryKey: ['files', workspaceId],
@@ -124,10 +128,14 @@ function StorageSection({ workspaceId }: { workspaceId: string }) {
     setDeletingId(file.id);
     try {
       await api.deleteFile(workspaceId, file.id);
-      queryClient.setQueryData<UploadedFile[]>(['files', workspaceId], (prev) =>
-        prev ? prev.filter((f) => f.id !== file.id) : prev,
-      );
       showToast(`Deleted "${file.filename}".`, 'success');
+      setRemovingId(file.id);
+      setTimeout(() => {
+        queryClient.setQueryData<UploadedFile[]>(['files', workspaceId], (prev) =>
+          prev ? prev.filter((f) => f.id !== file.id) : prev,
+        );
+        setRemovingId(null);
+      }, REMOVE_TRANSITION_MS);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not delete file', 'error');
     } finally {
@@ -149,7 +157,7 @@ function StorageSection({ workspaceId }: { workspaceId: string }) {
       </div>
 
       {filesLoading ? (
-        <div className="empty-state loading-pulse">Loading…</div>
+        <LogoLoader />
       ) : files.length === 0 ? (
         <div className="empty-state">
           <p>No files uploaded yet — upload one when creating an Excel-backed source.</p>
@@ -159,7 +167,15 @@ function StorageSection({ workspaceId }: { workspaceId: string }) {
           {files.map((file) => {
             const usedBy = sourcesByFileId.get(file.id) ?? [];
             return (
-              <div className="storage-row" key={file.id}>
+              <div
+                className="storage-row"
+                key={file.id}
+                style={
+                  removingId === file.id
+                    ? { opacity: 0, transform: 'translateX(6px)', transition: `opacity ${REMOVE_TRANSITION_MS}ms ease, transform ${REMOVE_TRANSITION_MS}ms ease` }
+                    : { transition: `opacity ${REMOVE_TRANSITION_MS}ms ease, transform ${REMOVE_TRANSITION_MS}ms ease` }
+                }
+              >
                 <div className="storage-row-icon">📄</div>
                 <div className="storage-row-main">
                   <div className="storage-row-name">{file.filename}</div>
@@ -244,13 +260,25 @@ function WipeConfirmModal({
           <label htmlFor="confirm-workspace-name">
             Type <strong>{workspaceName}</strong> to confirm
           </label>
-          <input
-            id="confirm-workspace-name"
-            value={confirmText}
-            onChange={(e) => setConfirmText(e.target.value)}
-            placeholder={workspaceName}
-            autoFocus
-          />
+          <div style={{ position: 'relative' }}>
+            <input
+              id="confirm-workspace-name"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              placeholder={workspaceName}
+              autoFocus
+              className={canConfirm ? 'confirm-match' : undefined}
+            />
+            {canConfirm && (
+              <span
+                className="icon-pop"
+                style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)' }}
+                aria-hidden="true"
+              >
+                ✓
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="modal-actions">

@@ -3,6 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { useToast } from '../components/ToastContext';
+import { rowFlashClass } from '../components/RowStatus';
+import { LogoLoader } from '../components/LogoLoader';
+
+const FLASH_MS = 1600;
 
 export function UsersPage() {
   const { user } = useAuth();
@@ -10,6 +14,12 @@ export function UsersPage() {
   const queryClient = useQueryClient();
   const [grantingFor, setGrantingFor] = useState<string | null>(null);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState('');
+  const [flashId, setFlashId] = useState<string | null>(null);
+
+  function flashRow(id: string) {
+    setFlashId(id);
+    setTimeout(() => setFlashId(null), FLASH_MS);
+  }
 
   const {
     data: users = [],
@@ -38,6 +48,7 @@ export function UsersPage() {
       await api.approveUser(id);
       invalidate();
       showToast(`Approved ${email}.`, 'success');
+      flashRow(id);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not approve user', 'error');
     }
@@ -49,6 +60,7 @@ export function UsersPage() {
       await api.rejectUser(id);
       invalidate();
       showToast(`Rejected ${email}.`, 'success');
+      flashRow(id);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not reject user', 'error');
     }
@@ -59,6 +71,7 @@ export function UsersPage() {
       await api.setUserStatus(id, status);
       invalidate();
       showToast(`Set ${email}'s status to ${status}.`, 'success');
+      flashRow(id);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not update status', 'error');
     }
@@ -69,6 +82,7 @@ export function UsersPage() {
       await api.setUserEmailVerified(id, emailVerified);
       invalidate();
       showToast(emailVerified ? `Marked ${email}'s email as verified.` : `Marked ${email}'s email as unverified.`, 'success');
+      flashRow(id);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not update email verification', 'error');
     }
@@ -93,6 +107,7 @@ export function UsersPage() {
       showToast('Access granted.', 'success');
       setGrantingFor(null);
       setSelectedWorkspaceId('');
+      flashRow(id);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not grant access', 'error');
     }
@@ -104,6 +119,7 @@ export function UsersPage() {
       await api.revokeWorkspaceAccess(id, workspaceId);
       invalidate();
       showToast('Access revoked.', 'success');
+      flashRow(id);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not revoke access', 'error');
     }
@@ -166,7 +182,7 @@ export function UsersPage() {
       <h2 style={{ fontSize: 15, margin: '0 0 10px' }}>All users</h2>
       <div className="card connections-card">
         {isLoading ? (
-          <div className="empty-state loading-pulse">Loading users…</div>
+          <LogoLoader label="Loading users…" />
         ) : (
           <table className="connections-table">
             <thead>
@@ -182,7 +198,7 @@ export function UsersPage() {
               {users.map((u) => {
                 const isSelf = u.id === user.id;
                 return (
-                  <tr key={u.id}>
+                  <tr key={u.id} className={flashId === u.id ? rowFlashClass('saved') : undefined}>
                     <td className="conn-name">{u.email}</td>
                     <td>
                       <span className={`badge ${u.isAdmin ? 'badge-success' : 'badge-neutral'}`}>

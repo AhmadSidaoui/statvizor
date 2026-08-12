@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, ApiError, DataSource } from '../api/client';
@@ -6,7 +6,9 @@ import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useToast } from '../components/ToastContext';
 import { WorkflowPipelineModal } from '../components/WorkflowPipelineModal';
 import { ScheduleModal } from '../components/ScheduleModal';
+import { useSourceRunToasts } from '../hooks/useSourceRunToasts';
 import { formatSchedule, formatRelativeTime } from '../utils/schedule';
+import { LogoLoader } from '../components/LogoLoader';
 import './WorkflowsPage.css';
 
 const POLL_MS = 1500;
@@ -49,21 +51,7 @@ export function WorkflowsPage() {
   });
   const error = sourcesError ? (sourcesError instanceof ApiError ? sourcesError.message : 'Could not load workflows') : null;
 
-  const prevSourcesRef = useRef<DataSource[]>([]);
-  useEffect(() => {
-    const previous = prevSourcesRef.current;
-    for (const s of sources) {
-      const prev = previous.find((p) => p.id === s.id);
-      if (prev?.lastRunStatus === 'running' && s.lastRunStatus !== 'running') {
-        if (s.lastRunStatus === 'success') {
-          showToast(`"${s.name}" ran successfully — ${s.lastRunMessage ?? 'done'}.`, 'success');
-        } else if (s.lastRunStatus === 'failed') {
-          showToast(`"${s.name}" failed to run: ${s.lastRunMessage ?? 'Unknown error'}`, 'error');
-        }
-      }
-    }
-    prevSourcesRef.current = sources;
-  }, [sources, showToast]);
+  const { flashById } = useSourceRunToasts(sources, workspaceId);
 
   const graphSource = sources.find((s) => s.id === graphSourceId) ?? null;
   const scheduleSource = sources.find((s) => s.id === scheduleSourceId) ?? null;
@@ -95,7 +83,7 @@ export function WorkflowsPage() {
       {error && <div className="banner banner-error">{error}</div>}
 
       {loading ? (
-        <div className="card empty-state loading-pulse">Loading…</div>
+        <LogoLoader />
       ) : sources.length === 0 ? (
         <div className="card empty-state">
           <p>No sources yet — create one on the Sources page first, then it shows up here as a workflow.</p>
@@ -105,12 +93,17 @@ export function WorkflowsPage() {
         </div>
       ) : (
         <div className="workflow-list">
-          {sources.map((source) => (
-            <div className="card workflow-row" key={source.id}>
+          {sources.map((source) => {
+            const flash = flashById[source.id];
+            return (
+            <div
+              className={`card workflow-row ${flash ? `workflow-row-flash-${flash}` : ''}`}
+              key={source.id}
+            >
               <div className="workflow-row-main">
                 <div className="workflow-row-name">
                   <span className={`workflow-type-icon workflow-type-${source.type}`}>
-                    {source.type === 'sql' ? '🗄️' : '📄'}
+                    {source.type === 'sql' ? '🗄️' : source.type === 'formula' ? '🧮' : '📄'}
                   </span>
                   <div>
                     <div className="workflow-row-title">{source.name}</div>
@@ -140,7 +133,8 @@ export function WorkflowsPage() {
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

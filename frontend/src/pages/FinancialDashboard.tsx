@@ -11,6 +11,7 @@ import { KpiTile } from '../components/KpiTile';
 import { ActiveProductsModal } from '../components/ActiveProductsModal';
 import { TrendComparisonPanel } from '../components/TrendComparisonPanel';
 import { DashboardImportDropzone } from '../components/DashboardImportDropzone';
+import { LogoLoader } from '../components/LogoLoader';
 import { useToast } from '../components/ToastContext';
 import { useSourceRunToasts } from '../hooks/useSourceRunToasts';
 import './DashboardPage.css';
@@ -644,7 +645,9 @@ export function FinancialDashboard() {
       {error && <div className="banner banner-error">{error}</div>}
 
       {loading ? (
-        <div className="card empty-state loading-pulse">Loading…</div>
+        <div className="card">
+          <LogoLoader />
+        </div>
       ) : !summary?.available ? (
         <div className="dashboard-empty-import">
           <DashboardImportDropzone workspaceId={workspaceId} sources={sources} onImported={handleImported} />

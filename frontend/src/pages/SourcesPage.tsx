@@ -5,6 +5,8 @@ import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useToast } from '../components/ToastContext';
 import { SourceFormModal } from '../components/SourceFormModal';
 import { useSourceRunToasts } from '../hooks/useSourceRunToasts';
+import { RowStatusIcon, rowFlashClass } from '../components/RowStatus';
+import { LogoLoader } from '../components/LogoLoader';
 import './DataPage.css';
 
 const STAGES: { key: DataSource['runStage']; label: string }[] = [
@@ -104,7 +106,7 @@ export function SourcesPage() {
   const queryErr = sourcesError ?? connectionsError;
   const error = queryErr ? (queryErr instanceof ApiError ? queryErr.message : 'Could not load sources') : null;
 
-  useSourceRunToasts(sources, workspaceId);
+  const { flashById } = useSourceRunToasts(sources, workspaceId);
 
   async function handleRun(source: DataSource) {
     try {
@@ -127,8 +129,17 @@ export function SourcesPage() {
     if (source.type === 'sql') {
       return connections.find((c) => c.id === source.connectionId)?.name ?? '—';
     }
+    if (source.type === 'formula') {
+      return source.formula ?? '—';
+    }
     const file = files.find((f) => f.id === source.fileId);
     return file ? `${file.filename} › ${source.sheetName}` : (source.sheetName ?? '—');
+  }
+
+  function sourceTypeLabel(type: DataSource['type']) {
+    if (type === 'sql') return 'SQL';
+    if (type === 'formula') return 'Formula';
+    return 'Excel';
   }
 
   if (!currentWorkspace) {
@@ -151,7 +162,7 @@ export function SourcesPage() {
 
       <div className="card connections-card">
         {loading ? (
-          <div className="empty-state loading-pulse">Loading sources…</div>
+          <LogoLoader label="Loading sources…" />
         ) : sources.length === 0 ? (
           <div className="empty-state">
             <p>No sources yet.</p>
@@ -173,46 +184,54 @@ export function SourcesPage() {
               </tr>
             </thead>
             <tbody>
-              {sources.map((source) => (
-                <tr key={source.id}>
-                  <td className="conn-name">{source.name}</td>
-                  <td>{source.type === 'sql' ? 'SQL' : 'Excel'}</td>
-                  <td>{sourceOrigin(source)}</td>
-                  <td>{source.entityType}</td>
-                  <td>
-                    {source.aggregationLevel === 'daily'
-                      ? 'Daily'
-                      : source.aggregationLevel === 'high_frequency'
-                        ? 'High-frequency'
-                        : 'Static'}
-                  </td>
-                  <td>
-                    {source.lastRunStatus === 'running' ? (
-                      <RunProgress source={source} />
-                    ) : source.lastRunAt ? (
-                      <span
-                        className={`badge ${source.lastRunStatus === 'success' ? 'badge-success' : 'badge-error'}`}
-                        title={source.lastRunMessage ?? ''}
-                      >
-                        {source.lastRunStatus === 'success' ? '✓' : '✕'} {new Date(source.lastRunAt).toLocaleString()}
-                      </span>
-                    ) : (
-                      <span className="badge badge-neutral">Never run</span>
-                    )}
-                  </td>
-                  <td className="conn-actions">
-                    <RunButton source={source} onRun={() => handleRun(source)} />
-                    <button className="btn btn-secondary" onClick={() => setEditingSource(source)}>
-                      Edit
-                    </button>
-                    {currentWorkspace?.role === 'owner' && (
-                      <button className="btn btn-danger" onClick={() => handleDelete(source.id, source.name)}>
-                        Delete
+              {sources.map((source) => {
+                const flash = flashById[source.id];
+                return (
+                  <tr key={source.id} className={flash ? rowFlashClass(flash) : undefined}>
+                    <td className="conn-name">{source.name}</td>
+                    <td>{sourceTypeLabel(source.type)}</td>
+                    <td>{sourceOrigin(source)}</td>
+                    <td>{source.entityType}</td>
+                    <td>
+                      {source.aggregationLevel === 'daily'
+                        ? 'Daily'
+                        : source.aggregationLevel === 'high_frequency'
+                          ? 'High-frequency'
+                          : 'Static'}
+                    </td>
+                    <td>
+                      {source.lastRunStatus === 'running' ? (
+                        <RunProgress source={source} />
+                      ) : source.lastRunAt ? (
+                        <span
+                          className={`badge ${source.lastRunStatus === 'success' ? 'badge-success' : 'badge-error'}`}
+                          title={source.lastRunMessage ?? ''}
+                        >
+                          {flash ? (
+                            <RowStatusIcon status={flash} />
+                          ) : (
+                            <>{source.lastRunStatus === 'success' ? '✓' : '✕'} </>
+                          )}
+                          {new Date(source.lastRunAt).toLocaleString()}
+                        </span>
+                      ) : (
+                        <span className="badge badge-neutral">Never run</span>
+                      )}
+                    </td>
+                    <td className="conn-actions">
+                      <RunButton source={source} onRun={() => handleRun(source)} />
+                      <button className="btn btn-secondary" onClick={() => setEditingSource(source)}>
+                        Edit
                       </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                      {currentWorkspace?.role === 'owner' && (
+                        <button className="btn btn-danger" onClick={() => handleDelete(source.id, source.name)}>
+                          Delete
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}

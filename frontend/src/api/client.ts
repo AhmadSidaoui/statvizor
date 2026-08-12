@@ -313,12 +313,14 @@ export interface SavedView {
 export interface DataSource {
   id: string;
   name: string;
-  type: 'sql' | 'file' | 'manual';
+  type: 'sql' | 'file' | 'manual' | 'formula';
   query: string | null;
   queryStartMode: 'date' | 'expression' | null;
   queryStartValue: string | null;
   queryEndMode: 'date' | 'expression' | null;
   queryEndValue: string | null;
+  // formula-type only — e.g. "signal('quantity') * signal('unit_price')"
+  formula: string | null;
   entityColumn: string;
   entityType: string;
   timestampColumn: string | null;
@@ -355,7 +357,7 @@ export interface ScheduleInput {
 
 export interface CreateSourceInput {
   name: string;
-  type: 'sql' | 'file';
+  type: 'sql' | 'file' | 'formula';
   // sql-type only
   connectionId?: string;
   query?: string;
@@ -368,7 +370,11 @@ export interface CreateSourceInput {
   fileId?: string;
   sheetName?: string;
   headerRow?: number;
-  entityColumn: string;
+  // formula-type only — e.g. "signal('quantity') * signal('unit_price')"
+  formula?: string;
+  // Not applicable to formula-type sources (their rows are computed, not
+  // read from a column) — the backend fills this in itself for those.
+  entityColumn?: string;
   entityType: string;
   timestampColumn?: string;
   aggregationLevel: 'daily' | 'high_frequency' | 'static';

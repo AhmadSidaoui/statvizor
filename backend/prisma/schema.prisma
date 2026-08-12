@@ -237,8 +237,13 @@ model UploadedFile {
 model DataSource {
   id               String    @id @default(uuid())
   name             String
-  type             String    @default("sql") // "sql" | "file"
+  type             String    @default("sql") // "sql" | "file" | "formula"
   query            String? // sql-type only
+  // formula-type only — a small JS expression evaluated per entity+date,
+  // referencing other signals in the same workspace via signal('code'). Its
+  // computed result is written to the one signal named in signalColumns,
+  // through the exact same ingestRows upsert path every other source uses.
+  formula          String?
   // Optional {{startDate}}/{{endDate}} substitution for `query` (sql-type
   // only) — rendered fresh before every run, agent-managed or direct, so a
   // hardcoded date in the SQL text isn't the only option. mode is "date"

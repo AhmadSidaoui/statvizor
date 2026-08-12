@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client';
 import { downloadCsv } from '../utils/csvExport';
+import { LogoLoader } from './LogoLoader';
 import '../pages/DataPage.css';
 
 interface Props {
@@ -123,7 +124,7 @@ export function StaticDataView({ workspaceId, entityType, onEntityTypeChange }: 
 
       <div className="card connections-card">
         {loading ? (
-          <div className="empty-state loading-pulse">Loading…</div>
+          <LogoLoader />
         ) : !data || data.rows.length === 0 ? (
           <div className="empty-state">
             <p>No static data for this entity type.</p>

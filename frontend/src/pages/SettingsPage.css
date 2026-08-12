@@ -118,6 +118,11 @@
   font-weight: 600;
 }
 
+.field input.confirm-match,
+.field input.confirm-match:focus {
+  border-color: var(--color-success);
+}
+
 @media (max-width: 720px) {
   .storage-card-head {
     flex-direction: column;

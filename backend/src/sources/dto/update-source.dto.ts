@@ -23,8 +23,8 @@ export class UpdateSourceDto {
   name?: string;
 
   @IsOptional()
-  @IsIn(['sql', 'file'])
-  type?: 'sql' | 'file';
+  @IsIn(['sql', 'file', 'formula'])
+  type?: 'sql' | 'file' | 'formula';
 
   // sql-type only
   @IsOptional()
@@ -34,6 +34,12 @@ export class UpdateSourceDto {
   @IsOptional()
   @IsString()
   query?: string;
+
+  // formula-type only — e.g. "signal('quantity') * signal('unit_price')"
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  formula?: string;
 
   // sql-type only — optional {{startDate}}/{{endDate}} substitution for `query`.
   // An empty string clears mode/value back to unset, same convention as the
@@ -79,9 +85,11 @@ export class UpdateSourceDto {
   @MinLength(1)
   entityType?: string;
 
-  // Required unless aggregationLevel is "static" (static facts have no time dimension).
+  // Required unless aggregationLevel is "static" (static facts have no time
+  // dimension) or type is "formula" (its timestamp comes from the referenced
+  // signals' own dates, not a column).
   @IsOptional()
-  @ValidateIf((o) => o.aggregationLevel !== 'static')
+  @ValidateIf((o) => o.aggregationLevel !== 'static' && o.type !== 'formula')
   @IsString()
   @MinLength(1)
   timestampColumn?: string;

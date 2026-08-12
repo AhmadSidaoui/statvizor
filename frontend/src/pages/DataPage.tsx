@@ -10,6 +10,7 @@ import { PivotGrid } from '../components/PivotGrid';
 import { EntityPicker, HierarchySelection } from '../components/EntityPicker';
 import { StaticDataView } from '../components/StaticDataView';
 import { SaveViewModal } from '../components/SaveViewModal';
+import { LogoLoader } from '../components/LogoLoader';
 import { AggregationMethod, aggregateRecords, Period, pickDefaultPeriod } from '../utils/timeBuckets';
 import { formatValue } from '../utils/format';
 import { downloadCsv } from '../utils/csvExport';
@@ -692,7 +693,7 @@ export function DataPage() {
 
         <div className="data-chart-area" style={{ position: 'relative' }}>
           {loading && records.length === 0 ? (
-            <div className="card empty-state loading-pulse">Loading…</div>
+            <LogoLoader />
           ) : (
             <>
               {/* Keep the existing chart/grid visible while a refetch is in flight

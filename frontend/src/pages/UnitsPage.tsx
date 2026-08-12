@@ -3,8 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, Unit, UnitConversionRate } from '../api/client';
 import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useToast } from '../components/ToastContext';
+import { rowFlashClass } from '../components/RowStatus';
+import { LogoLoader } from '../components/LogoLoader';
 import './DataPage.css';
 import './UnitsPage.css';
+
+const FLASH_MS = 1600;
 
 const inputStyle = {
   border: '1px solid var(--color-border)',
@@ -33,6 +37,8 @@ export function UnitsPage() {
   const [newEffectiveFrom, setNewEffectiveFrom] = useState(todayIsoDate());
   const [savingRate, setSavingRate] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [flashUnitId, setFlashUnitId] = useState<string | null>(null);
+  const [flashRateId, setFlashRateId] = useState<string | null>(null);
 
   const {
     data: units = [],
@@ -80,11 +86,16 @@ export function UnitsPage() {
     setSavingUnit(true);
     setMutationError(null);
     try {
-      await api.createUnit(workspaceId, { code: newCode.trim().toUpperCase(), name: newName.trim() || undefined });
+      const created = await api.createUnit(workspaceId, {
+        code: newCode.trim().toUpperCase(),
+        name: newName.trim() || undefined,
+      });
       setNewCode('');
       setNewName('');
-      showToast(`Added unit "${newCode.trim().toUpperCase()}".`, 'success');
+      showToast(`Added unit "${created.code}".`, 'success');
       invalidateUnits();
+      setFlashUnitId(created.id);
+      setTimeout(() => setFlashUnitId(null), FLASH_MS);
     } catch (err) {
       setMutationError(err instanceof ApiError ? err.message : 'Could not add unit');
     } finally {
@@ -107,7 +118,7 @@ export function UnitsPage() {
     setSavingRate(true);
     setMutationError(null);
     try {
-      await api.createUnitRate(workspaceId, {
+      const created = await api.createUnitRate(workspaceId, {
         fromCode,
         toCode,
         rate: rateValue,
@@ -116,6 +127,8 @@ export function UnitsPage() {
       setNewRate('');
       showToast(`Added rate: 1 ${fromCode} = ${rateValue} ${toCode}, effective ${newEffectiveFrom}.`, 'success');
       invalidateRates();
+      setFlashRateId(created.id);
+      setTimeout(() => setFlashRateId(null), FLASH_MS);
     } catch (err) {
       setMutationError(err instanceof ApiError ? err.message : 'Could not add conversion rate');
     } finally {
@@ -171,7 +184,7 @@ export function UnitsPage() {
         </form>
 
         {loadingUnits ? (
-          <div className="empty-state loading-pulse">Loading units…</div>
+          <LogoLoader label="Loading units…" />
         ) : units.length === 0 ? (
           <div className="empty-state">
             <p>No units yet — add the currencies/units your signals use (e.g. LBP, USD).</p>
@@ -188,7 +201,7 @@ export function UnitsPage() {
             </thead>
             <tbody>
               {units.map((unit) => (
-                <tr key={unit.id}>
+                <tr key={unit.id} className={flashUnitId === unit.id ? rowFlashClass('saved') : undefined}>
                   <td className="conn-name">{unit.code}</td>
                   <td>{unit.name ?? <span style={{ color: 'var(--color-text-muted)' }}>—</span>}</td>
                   <td>{new Date(unit.createdAt).toLocaleDateString()}</td>
@@ -257,7 +270,7 @@ export function UnitsPage() {
             </form>
 
             {loadingRates ? (
-              <div className="empty-state loading-pulse">Loading rates…</div>
+              <LogoLoader label="Loading rates…" />
             ) : rates.length === 0 ? (
               <div className="empty-state">
                 <p>
@@ -276,7 +289,7 @@ export function UnitsPage() {
                 </thead>
                 <tbody>
                   {rates.map((rate) => (
-                    <tr key={rate.id}>
+                    <tr key={rate.id} className={flashRateId === rate.id ? rowFlashClass('saved') : undefined}>
                       <td className="conn-name">
                         1 {rate.fromUnit.code} = {rate.rate} {rate.toUnit.code}
                       </td>

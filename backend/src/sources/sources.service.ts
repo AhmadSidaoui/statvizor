@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { createContext, Script } from 'vm';
 import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -54,6 +55,53 @@ function renderSourceQuery(source: {
   return rendered;
 }
 
+// Fixed synthetic column names formula-type sources feed through the exact
+// same ingestRows() path every sql/file source uses — there's no real sheet
+// or query result to name columns after, so these are just internal constants.
+const FORMULA_ENTITY_COLUMN = 'entity';
+const FORMULA_TIMESTAMP_COLUMN = 'when';
+const FORMULA_RESULT_COLUMN = 'result';
+
+const SIGNAL_REF_RE = /signal\(\s*(['"])([^'"]+)\1\s*\)/g;
+
+// Every signal code a formula reads via signal('code') — determines which
+// signals' values need to be loaded before the formula can be evaluated.
+function extractSignalReferences(formula: string): string[] {
+  const names = new Set<string>();
+  SIGNAL_REF_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = SIGNAL_REF_RE.exec(formula))) {
+    names.add(match[2]);
+  }
+  return Array.from(names);
+}
+
+// Evaluates a formula against one entity+date's already-loaded signal values.
+// Node's `vm` module isolates variable scope but is not a hard security
+// sandbox (a sufficiently adversarial script can still escape it) — fine for
+// formulas a workspace's own admin wrote, not for arbitrary untrusted input.
+function evaluateFormula(formula: string, values: Record<string, number>): number {
+  const context = createContext({
+    signal: (code: string) => {
+      if (!(code in values)) throw new Error(`Unknown signal "${code}"`);
+      return values[code];
+    },
+    Math,
+  });
+  let result: unknown;
+  try {
+    result = new Script(formula).runInContext(context, { timeout: 200 });
+  } catch (err) {
+    throw new BadRequestException(
+      `Formula error: ${err instanceof Error ? err.message : 'could not evaluate'}`,
+    );
+  }
+  if (typeof result !== 'number' || !Number.isFinite(result)) {
+    throw new BadRequestException('Formula must evaluate to a finite number');
+  }
+  return result;
+}
+
 @Injectable()
 export class SourcesService {
   constructor(
@@ -93,6 +141,9 @@ export class SourcesService {
       if (!dto.connectionId || !dto.query) {
         throw new BadRequestException('SQL sources require connectionId and query');
       }
+      if (!dto.entityColumn) {
+        throw new BadRequestException('entityColumn is required');
+      }
       // Confirms the connection exists and belongs to this same workspace.
       await this.connectionsService.findOwned(userId, workspaceId, dto.connectionId);
 
@@ -119,8 +170,37 @@ export class SourcesService {
       });
     }
 
+    if (dto.type === 'formula') {
+      if (!dto.formula) {
+        throw new BadRequestException('Formula sources require a formula');
+      }
+      if (extractSignalReferences(dto.formula).length === 0) {
+        throw new BadRequestException("Formula must reference at least one signal, e.g. signal('quantity')");
+      }
+      if (dto.signalColumns.length !== 1) {
+        throw new BadRequestException('Formula sources write to exactly one target signal');
+      }
+
+      return this.prisma.dataSource.create({
+        data: {
+          workspaceId,
+          type: 'formula',
+          formula: dto.formula,
+          name: dto.name,
+          entityColumn: FORMULA_ENTITY_COLUMN,
+          entityType: dto.entityType,
+          timestampColumn: FORMULA_TIMESTAMP_COLUMN,
+          aggregationLevel: dto.aggregationLevel,
+          signalColumns: dto.signalColumns as unknown as Prisma.InputJsonValue,
+        },
+      });
+    }
+
     if (!dto.fileId || !dto.sheetName) {
       throw new BadRequestException('File sources require fileId and sheetName');
+    }
+    if (!dto.entityColumn) {
+      throw new BadRequestException('entityColumn is required');
     }
     // Confirms the file exists and belongs to this same workspace.
     await this.filesService.getOwnedFile(userId, workspaceId, dto.fileId);
@@ -188,6 +268,18 @@ export class SourcesService {
         // Confirms the (possibly new) connection exists and belongs to this same workspace.
         await this.connectionsService.findOwned(userId, workspaceId, dto.connectionId);
       }
+    } else if (targetType === 'formula') {
+      const formula = dto.formula ?? source.formula;
+      if (!formula) {
+        throw new BadRequestException('Formula sources require a formula');
+      }
+      if (extractSignalReferences(formula).length === 0) {
+        throw new BadRequestException("Formula must reference at least one signal, e.g. signal('quantity')");
+      }
+      const signalColumns = dto.signalColumns ?? (source.signalColumns as unknown as SignalColumnDto[]);
+      if (!signalColumns || signalColumns.length !== 1) {
+        throw new BadRequestException('Formula sources write to exactly one target signal');
+      }
     } else {
       const fileId = dto.fileId ?? source.fileId;
       const sheetName = dto.sheetName ?? source.sheetName;
@@ -206,6 +298,7 @@ export class SourcesService {
         ...(dto.type !== undefined && { type: dto.type }),
         ...(dto.connectionId !== undefined && { connectionId: dto.connectionId }),
         ...(dto.query !== undefined && { query: dto.query }),
+        ...(dto.formula !== undefined && { formula: dto.formula }),
         ...(dto.queryStartMode !== undefined && { queryStartMode: dto.queryStartMode || null }),
         ...(dto.queryStartValue !== undefined && { queryStartValue: dto.queryStartValue || null }),
         ...(dto.queryEndMode !== undefined && { queryEndMode: dto.queryEndMode || null }),
@@ -328,6 +421,9 @@ export class SourcesService {
       let rows: Record<string, unknown>[];
       if (source.type === 'sql') {
         rows = await this.fetchSqlRows(userId, workspaceId, source, () => this.setStage(source.id, 'fetching'));
+      } else if (source.type === 'formula') {
+        await this.setStage(source.id, 'fetching');
+        rows = await this.computeFormulaRows(workspaceId, source);
       } else {
         await this.setStage(source.id, 'fetching');
         rows = await this.fetchFileRows(userId, workspaceId, source);
@@ -459,6 +555,76 @@ export class SourcesService {
     }
     const file = await this.filesService.getOwnedFile(userId, workspaceId, source.fileId);
     return this.filesService.parseSheetRows(Buffer.from(file.data), source.sheetName, source.headerRow);
+  }
+
+  // Builds synthetic rows for a formula-type source, shaped exactly like a
+  // sql/file source's rows so they flow through the same ingestRows() upsert
+  // path. Evaluates the formula once per (entity, date) that has a value for
+  // every signal it references — an entity/date missing even one referenced
+  // signal is silently skipped (nothing to compute yet), not an error.
+  private async computeFormulaRows(
+    workspaceId: string,
+    source: { formula: string | null; entityType: string },
+  ): Promise<Record<string, unknown>[]> {
+    if (!source.formula) {
+      throw new BadRequestException('This source is missing its formula');
+    }
+    const referencedNames = extractSignalReferences(source.formula);
+    if (referencedNames.length === 0) {
+      throw new BadRequestException("Formula must reference at least one signal, e.g. signal('quantity')");
+    }
+
+    const referencedSignals = await this.prisma.signal.findMany({
+      where: { workspaceId, name: { in: referencedNames } },
+    });
+    const signalIdToName = new Map(referencedSignals.map((s) => [s.id, s.name]));
+    const missing = referencedNames.filter((n) => !referencedSignals.some((s) => s.name === n));
+    if (missing.length > 0) {
+      throw new BadRequestException(`Formula references unknown signal(s): ${missing.join(', ')}`);
+    }
+
+    const values = await this.prisma.dailyValue.findMany({
+      where: {
+        signalId: { in: Array.from(signalIdToName.keys()) },
+        entity: { workspaceId, type: source.entityType },
+      },
+      include: { entity: true },
+    });
+
+    const groups = new Map<string, { entityName: string; when: Date; values: Record<string, number> }>();
+    for (const v of values) {
+      const key = `${v.entityId}:${v.date.getTime()}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = { entityName: v.entity.name, when: v.date, values: {} };
+        groups.set(key, group);
+      }
+      group.values[signalIdToName.get(v.signalId)!] = v.value;
+    }
+
+    const rows: Record<string, unknown>[] = [];
+    let firstError: string | null = null;
+    for (const group of groups.values()) {
+      if (referencedNames.some((n) => !(n in group.values))) continue;
+      try {
+        const result = evaluateFormula(source.formula, group.values);
+        rows.push({
+          [FORMULA_ENTITY_COLUMN]: group.entityName,
+          [FORMULA_TIMESTAMP_COLUMN]: group.when,
+          [FORMULA_RESULT_COLUMN]: result,
+        });
+      } catch (err) {
+        firstError ??= err instanceof Error ? err.message : 'evaluation error';
+      }
+    }
+
+    if (rows.length === 0) {
+      throw new BadRequestException(
+        firstError ??
+          `No "${source.entityType}" entity has a value for every referenced signal (${referencedNames.join(', ')}) on the same date yet`,
+      );
+    }
+    return rows;
   }
 
   private async ingestRows(

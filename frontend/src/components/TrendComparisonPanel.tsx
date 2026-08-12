@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { formatValue } from '../utils/format';
 import { InfoTooltip } from './InfoTooltip';
 import { DeltaBadge } from './DeltaBadge';
+import { LogoLoader } from './LogoLoader';
 import './TrendComparisonPanel.css';
 
 type Level = 'week' | 'month' | 'year';
@@ -150,7 +151,7 @@ export function TrendComparisonPanel({ workspaceId, displayUnit }: Props) {
       )}
 
       {isLoading ? (
-        <div className="empty-state loading-pulse">Loading…</div>
+        <LogoLoader />
       ) : buckets.length === 0 ? (
         <div className="empty-state">Not enough data for this comparison yet.</div>
       ) : (

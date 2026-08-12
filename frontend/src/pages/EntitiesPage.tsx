@@ -5,9 +5,15 @@ import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useToast } from '../components/ToastContext';
 import { HierarchyManager } from '../components/HierarchyManager';
 import { DeleteEntityModal } from '../components/DeleteEntityModal';
+import { rowFlashClass } from '../components/RowStatus';
+import { LogoLoader } from '../components/LogoLoader';
 import './DataPage.css';
 
 const SEARCH_DEBOUNCE_MS = 250;
+// A row marked "removing" fades/tints out before the delete actually
+// resolves and the list refetches, instead of the row just vanishing the
+// instant the request settles.
+const REMOVE_TRANSITION_MS = 320;
 
 export function EntitiesPage() {
   const { currentWorkspace } = useWorkspace();
@@ -20,6 +26,7 @@ export function EntitiesPage() {
     null,
   );
   const [checkingDelete, setCheckingDelete] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
   useEffect(() => {
     const handle = setTimeout(() => setDebouncedSearch(search), SEARCH_DEBOUNCE_MS);
@@ -54,8 +61,12 @@ export function EntitiesPage() {
             : `Delete entity "${entity.name}"?`;
         if (!confirm(warning)) return;
         await api.deleteEntity(workspaceId, entity.id, false);
-        invalidateAfterDelete();
         showToast(`Deleted entity "${entity.name}".`, 'success');
+        setRemovingId(entity.id);
+        setTimeout(() => {
+          invalidateAfterDelete();
+          setRemovingId(null);
+        }, REMOVE_TRANSITION_MS);
         return;
       }
       setDeleteTarget({ entity, descendants });
@@ -84,7 +95,7 @@ export function EntitiesPage() {
       <HierarchyManager workspaceId={workspaceId} />
 
       <div className="card connections-card">
-        <div style={{ marginBottom: 12 }}>
+        <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -97,10 +108,18 @@ export function EntitiesPage() {
               width: 280,
             }}
           />
+          {search !== debouncedSearch && (
+            <span className="status-dot pulsing" style={{ color: 'var(--color-text-muted)' }} title="Searching…" />
+          )}
+          {!loading && (
+            <span style={{ fontSize: 12.5, color: 'var(--color-text-muted)' }}>
+              {entities.length} {entities.length === 1 ? 'entity' : 'entities'}
+            </span>
+          )}
         </div>
 
         {loading ? (
-          <div className="empty-state loading-pulse">Loading entities…</div>
+          <LogoLoader label="Loading entities…" />
         ) : entities.length === 0 ? (
           <div className="empty-state">
             <p>{search ? 'No entities match your search.' : 'No entities yet.'}</p>
@@ -118,7 +137,11 @@ export function EntitiesPage() {
             </thead>
             <tbody>
               {entities.map((entity) => (
-                <tr key={entity.id}>
+                <tr
+                  key={entity.id}
+                  className={removingId === entity.id ? rowFlashClass('error') : undefined}
+                  style={removingId === entity.id ? { opacity: 0.4, transition: 'opacity 300ms ease' } : undefined}
+                >
                   <td className="conn-name">{entity.name}</td>
                   <td>{entity.type}</td>
                   <td>{entity.valueCount}</td>

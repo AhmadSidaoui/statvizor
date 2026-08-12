@@ -4,7 +4,7 @@
 }
 
 .sidebar {
-  width: 240px;
+  width: var(--sidebar-width);
   flex-shrink: 0;
   background: var(--color-sidebar-bg);
   display: flex;

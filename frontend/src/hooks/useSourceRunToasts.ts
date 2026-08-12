@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { DataSource } from '../api/client';
 import { useToast } from '../components/ToastContext';
+
+const FLASH_MS = 1600;
 
 // Toasts on a running -> success/failed transition, tracked by diffing
 // against the previous poll's data (React Query gives a fresh array each
@@ -9,10 +11,15 @@ import { useToast } from '../components/ToastContext';
 // that renders live source-run state (SourcesPage, the Dashboard's quick
 // drag-and-drop ingest) so the behavior — and the signals/entities cache
 // invalidation that goes with it — stays identical everywhere.
+//
+// Also returns a transient per-source flash ('saved'/'error'), cleared after
+// FLASH_MS, so a page can tint that row and pop a checkmark the same way
+// Manual Entry does — the toast alone doesn't tell you *which row* finished.
 export function useSourceRunToasts(sources: DataSource[], workspaceId: string) {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const prevSourcesRef = useRef<DataSource[]>([]);
+  const [flashById, setFlashById] = useState<Record<string, 'saved' | 'error'>>({});
 
   useEffect(() => {
     const previous = prevSourcesRef.current;
@@ -28,11 +35,17 @@ export function useSourceRunToasts(sources: DataSource[], workspaceId: string) {
           queryClient.invalidateQueries({ queryKey: ['signals', workspaceId] });
           queryClient.invalidateQueries({ queryKey: ['entities', workspaceId] });
           queryClient.invalidateQueries({ queryKey: ['static-entity-types', workspaceId] });
+          setFlashById((f) => ({ ...f, [s.id]: 'saved' }));
+          setTimeout(() => setFlashById((f) => ({ ...f, [s.id]: undefined as never })), FLASH_MS);
         } else if (s.lastRunStatus === 'failed') {
           showToast(`"${s.name}" failed to run: ${s.lastRunMessage ?? 'Unknown error'}`, 'error');
+          setFlashById((f) => ({ ...f, [s.id]: 'error' }));
+          setTimeout(() => setFlashById((f) => ({ ...f, [s.id]: undefined as never })), FLASH_MS);
         }
       }
     }
     prevSourcesRef.current = sources;
   }, [sources, showToast, queryClient, workspaceId]);
+
+  return { flashById };
 }

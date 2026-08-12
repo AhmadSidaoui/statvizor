@@ -4,10 +4,14 @@ import { api, ApiError, Connection, TestResult } from '../api/client';
 import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useToast } from '../components/ToastContext';
 import { ConnectionFormModal } from '../components/ConnectionFormModal';
+import { RowStatusIcon, rowFlashClass } from '../components/RowStatus';
+import { LogoLoader } from '../components/LogoLoader';
 import './ConnectionsPage.css';
 import '../components/ConnectionFormModal.css';
 
 type TestState = { status: 'idle' } | { status: 'loading' } | { status: 'done'; result: TestResult };
+
+const FLASH_MS = 1600;
 
 export function ConnectionsPage() {
   const { currentWorkspace } = useWorkspace();
@@ -17,6 +21,7 @@ export function ConnectionsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingConnection, setEditingConnection] = useState<Connection | null>(null);
   const [testStates, setTestStates] = useState<Record<string, TestState>>({});
+  const [flashById, setFlashById] = useState<Record<string, 'saved' | 'error'>>({});
   const [revealedToken, setRevealedToken] = useState<{ name: string; host: string; token: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [regenerating, setRegenerating] = useState<string | null>(null);
@@ -36,11 +41,17 @@ export function ConnectionsPage() {
     queryClient.invalidateQueries({ queryKey: ['connections', workspaceId] });
   }
 
+  function flashRow(id: string, kind: 'saved' | 'error') {
+    setFlashById((f) => ({ ...f, [id]: kind }));
+    setTimeout(() => setFlashById((f) => ({ ...f, [id]: undefined as never })), FLASH_MS);
+  }
+
   async function handleTest(id: string) {
     setTestStates((s) => ({ ...s, [id]: { status: 'loading' } }));
     try {
       const result = await api.testSavedConnection(workspaceId, id);
       setTestStates((s) => ({ ...s, [id]: { status: 'done', result } }));
+      flashRow(id, result.success ? 'saved' : 'error');
     } catch (err) {
       setTestStates((s) => ({
         ...s,
@@ -49,6 +60,7 @@ export function ConnectionsPage() {
           result: { success: false, message: err instanceof ApiError ? err.message : 'Test failed' },
         },
       }));
+      flashRow(id, 'error');
     }
   }
 
@@ -109,7 +121,7 @@ export function ConnectionsPage() {
 
       <div className="card connections-card">
         {loading ? (
-          <div className="empty-state loading-pulse">Loading connections…</div>
+          <LogoLoader label="Loading connections…" />
         ) : connections.length === 0 ? (
           <div className="empty-state">
             <p>No connections yet.</p>
@@ -133,8 +145,9 @@ export function ConnectionsPage() {
             <tbody>
               {connections.map((conn) => {
                 const testState = testStates[conn.id] ?? { status: 'idle' };
+                const flash = flashById[conn.id];
                 return (
-                  <tr key={conn.id}>
+                  <tr key={conn.id} className={flash ? rowFlashClass(flash) : undefined}>
                     <td className="conn-name">{conn.name}</td>
                     <td>
                       {conn.host}:{conn.port}
@@ -158,7 +171,12 @@ export function ConnectionsPage() {
                           className={`badge ${testState.result.success ? 'badge-success' : 'badge-error'}`}
                           title={testState.result.message}
                         >
-                          {testState.result.success ? '✓ Connected' : '✕ Failed'}
+                          {flash ? (
+                            <RowStatusIcon status={flash} />
+                          ) : (
+                            <>{testState.result.success ? '✓' : '✕'} </>
+                          )}
+                          {testState.result.success ? 'Connected' : 'Failed'}
                         </span>
                       )}
                     </td>
