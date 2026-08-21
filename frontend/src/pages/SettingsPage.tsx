@@ -149,7 +149,7 @@ function StorageSection({ workspaceId }: { workspaceId: string }) {
         <div>
           <h2 style={{ fontSize: 16, margin: 0 }}>Storage</h2>
           <p style={{ fontSize: 13.5, color: 'var(--color-text-muted)', margin: '4px 0 0', lineHeight: 1.5 }}>
-            Excel files uploaded for ingestion. Sources keep re-reading these bytes on every run, so deleting a file
+            Excel files uploaded for ingestion. Sources keep re reading these bytes on every run, so deleting a file
             that's still in use is blocked until you delete or repoint the source(s) using it.
           </p>
         </div>
@@ -160,7 +160,7 @@ function StorageSection({ workspaceId }: { workspaceId: string }) {
         <LogoLoader />
       ) : files.length === 0 ? (
         <div className="empty-state">
-          <p>No files uploaded yet — upload one when creating an Excel-backed source.</p>
+          <p>No files uploaded yet — upload one when creating an Excel backed source.</p>
         </div>
       ) : (
         <div className="storage-list">
@@ -253,7 +253,7 @@ function WipeConfirmModal({
         <p style={{ fontSize: 13.5, color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
           This permanently deletes every entity, signal, and value that's been ingested into{' '}
           <strong>{workspaceName}</strong> — this cannot be undone. Connections, sources, and uploaded files are kept,
-          so you can re-run your sources afterward to repopulate the data.
+          so you can re run your sources afterward to repopulate the data.
         </p>
 
         <div className="field">
@@ -313,7 +313,7 @@ export function SettingsPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Settings</h1>
-          <p className="page-subtitle">Workspace-level settings for {currentWorkspace.name}.</p>
+          <p className="page-subtitle">Workspace level settings for {currentWorkspace.name}.</p>
         </div>
       </div>
 
@@ -339,7 +339,7 @@ export function SettingsPage() {
             <h2 style={{ fontSize: 16, marginTop: 0 }}>Danger Zone</h2>
             <p style={{ fontSize: 13.5, color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
               Permanently delete every entity, signal, and value ingested into this workspace. Connections and
-              sources are kept, so they can be re-run afterward.
+              sources are kept, so they can be re run afterward.
             </p>
             <button className="btn btn-danger" onClick={() => setShowWipeModal(true)}>
               Wipe Workspace Data

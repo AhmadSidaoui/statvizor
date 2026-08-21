@@ -316,7 +316,7 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
       const preview = await api.previewSheet(workspaceId, uploadedFile.id, selectedSheetName, zeroIndexed);
       setHeaderRowOverride(preview);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not re-read that header row');
+      setError(err instanceof ApiError ? err.message : 'Could not re read that header row');
     } finally {
       setReparsing(false);
     }
@@ -538,7 +538,7 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
                   />
                   <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 4 }}>
                     Which row of the sheet has your column names — rows above it (e.g. a title) are ignored.
-                    {reparsing && ' Re-reading…'}
+                    {reparsing && ' Re reading…'}
                   </div>
                 </div>
               )}
@@ -681,7 +681,7 @@ export function SourceFormModal({ workspaceId, connections, existingSource, pref
                   style={selectStyle}
                 >
                   <option value="daily">Daily (or coarser)</option>
-                  <option value="high_frequency">High-frequency (sub-day)</option>
+                  <option value="high_frequency">High frequency (sub day)</option>
                   <option value="static">Static (no time dimension)</option>
                 </select>
               </div>

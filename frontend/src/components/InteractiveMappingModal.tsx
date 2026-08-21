@@ -457,7 +457,7 @@ export function InteractiveMappingModal({ workspaceId, file, onClose, onCreated 
             onChange={(e) => setAggregationLevel(e.target.value as 'daily' | 'high_frequency' | 'static')}
           >
             <option value="daily">Daily (or coarser)</option>
-            <option value="high_frequency">High-frequency (sub-day)</option>
+            <option value="high_frequency">High frequency (sub day)</option>
             <option value="static">Static (no time dimension)</option>
           </select>
         </div>

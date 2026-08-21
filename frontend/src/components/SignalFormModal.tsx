@@ -84,7 +84,7 @@ export function SignalFormModal({ workspaceId, onClose, onCreated }: Props) {
                 style={selectStyle}
               >
                 <option value="daily">Daily (or coarser)</option>
-                <option value="high_frequency">High-frequency (sub-day)</option>
+                <option value="high_frequency">High frequency (sub day)</option>
                 <option value="static">Static (no time dimension)</option>
               </select>
             </div>

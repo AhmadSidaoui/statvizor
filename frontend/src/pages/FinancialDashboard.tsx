@@ -771,7 +771,7 @@ export function FinancialDashboard() {
                 <div className="dashboard-col">
                   <div className="card panel">
                     <InfoTooltip title="Top Products">
-                      How revenue splits across your best-selling products for {scopeLabel}. The ring shows each
+                      How revenue splits across your best selling products for {scopeLabel}. The ring shows each
                       product's share of total revenue — the top 5 are broken out and everything else is grouped
                       into "Other". The table below gives exact figures.
                     </InfoTooltip>
@@ -828,7 +828,7 @@ export function FinancialDashboard() {
                   <div className="card panel">
                     <InfoTooltip title="Sales by Weekday">
                       Total revenue for each day of the week, summed across {scopeLabel}. The highlighted bar is
-                      your best-performing day of the week — useful for staffing and promotions.
+                      your best performing day of the week — useful for staffing and promotions.
                     </InfoTooltip>
                     <div className="panel-head">
                       <h2>Sales by Weekday</h2>

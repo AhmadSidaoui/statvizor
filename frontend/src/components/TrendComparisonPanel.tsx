@@ -109,8 +109,8 @@ export function TrendComparisonPanel({ workspaceId, displayUnit }: Props) {
   return (
     <div className="card panel comparison-panel">
       <InfoTooltip title="Trend Comparison">
-        Compare revenue across a chosen scope: week-by-week within a month, month-by-month within a year, or
-        year-by-year across your whole history. Each bar's badge shows the change versus the period right before it.
+        Compare revenue across a chosen scope: week by week within a month, month by month within a year, or
+        year by year across your whole history. Each bar's badge shows the change versus the period right before it.
       </InfoTooltip>
       <div className="panel-head">
         <h2>Trend Comparison</h2>

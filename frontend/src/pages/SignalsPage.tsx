@@ -16,7 +16,7 @@ function valueCount(signal: Signal) {
 }
 
 function aggregationLabel(level: Signal['aggregationLevel']) {
-  return level === 'daily' ? 'Daily' : level === 'high_frequency' ? 'High-frequency' : 'Static';
+  return level === 'daily' ? 'Daily' : level === 'high_frequency' ? 'High frequency' : 'Static';
 }
 
 // Fetches its own recent values so each row's trend loads independently

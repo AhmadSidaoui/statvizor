@@ -421,7 +421,7 @@ export function DataPage() {
         <StaticDataView workspaceId={workspaceId} entityType={staticEntityType} onEntityTypeChange={setStaticEntityType} />
       ) : signals.length === 0 ? (
         <div className="card empty-state">
-          <p>No time-series data yet — set up and run a source on the Sources page first.</p>
+          <p>No time series data yet — set up and run a source on the Sources page first.</p>
         </div>
       ) : (
         <>

@@ -196,7 +196,7 @@ export function SourcesPage() {
                       {source.aggregationLevel === 'daily'
                         ? 'Daily'
                         : source.aggregationLevel === 'high_frequency'
-                          ? 'High-frequency'
+                          ? 'High frequency'
                           : 'Static'}
                     </td>
                     <td>

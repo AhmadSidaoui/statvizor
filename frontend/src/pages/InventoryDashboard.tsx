@@ -218,7 +218,7 @@ export function InventoryDashboard() {
                 value={summary.totalUnitsInStock}
                 unit={summary.unitsUnit}
                 icon="📦"
-                info={`Total on-hand quantity across all items tracked by ${summary.stockUnitsSignalName}.`}
+                info={`Total on hand quantity across all items tracked by ${summary.stockUnitsSignalName}.`}
               />
             )}
             {summary.totalWeightInStock !== null && (
@@ -227,7 +227,7 @@ export function InventoryDashboard() {
                 value={summary.totalWeightInStock}
                 unit={summary.weightUnit}
                 icon="⚖️"
-                info={`Total on-hand weight across all items tracked by ${summary.stockWeightSignalName}.`}
+                info={`Total on hand weight across all items tracked by ${summary.stockWeightSignalName}.`}
               />
             )}
             <KpiTile
@@ -268,7 +268,7 @@ export function InventoryDashboard() {
             <div className="dashboard-col">
               <div className="card panel">
                 <InfoTooltip title="Low Stock">
-                  Items currently below their reorder threshold, lowest-margin-to-threshold first.
+                  Items currently below their reorder threshold, lowest margin to threshold first.
                 </InfoTooltip>
                 <div className="panel-head">
                   <h2>Low Stock</h2>
